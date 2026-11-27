@@ -5,11 +5,17 @@
     "minimatch": "^11.0.3"
   },
   "private": true,
+  "engines": {
+    "node": "^22.13.0 || >=24.0.0"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
@@ -30,9 +36,9 @@
     "@types/react-dom": "^19",
     "dotenv": "^18.0.9",
     "eslint": "^10.14.0",
-    "prisma": "^6.12.0",
+    "prisma": "^7.10.1",
     "tailwindcss": "^4",
-    "typescript": "^7.0.2"
+    "typescript": "~6.0.3"
   },
   "allowScripts": {
     "prisma@7.10.1": true,
