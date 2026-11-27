@@ -38,21 +38,28 @@ export default async function BookingsPage({ searchParams }: BookingsPageProps) 
     redirect("/login");
   }
 
-  const [resources, bookings, managerAssignment, isAdmin, params] = await Promise.all([
-    prisma.resource.findMany({
-      where: { space: { isActive: true } },
-      select: { id: true, name: true, location: true, operationalStatus: true },
-      orderBy: [{ location: "asc" }, { name: "asc" }],
+  const [coordinations, bookings, managerAssignment, isAdmin, params] = await Promise.all([
+    prisma.coordination.findMany({
+      where: { isActive: true, resources: { some: {} } },
+      select: {
+        id: true,
+        name: true,
+        resources: {
+          select: { id: true, name: true, operationalStatus: true },
+          orderBy: { name: "asc" },
+        },
+      },
+      orderBy: { name: "asc" },
     }),
     prisma.booking.findMany({
       where: { userId: session.user.id },
-      include: { resource: { select: { name: true, location: true } } },
+      include: { resource: { select: { name: true, coordination: { select: { name: true } } } } },
       orderBy: { startsAt: "desc" },
       take: 20,
     }),
-    prisma.spaceManager.findFirst({
+    prisma.coordinationManager.findFirst({
       where: { managerId: session.user.id },
-      select: { spaceId: true },
+      select: { coordinationId: true },
     }),
     isAdminUser(session.user.id),
     searchParams,
@@ -68,7 +75,7 @@ export default async function BookingsPage({ searchParams }: BookingsPageProps) 
           <Link href="/dashboard">Painel</Link>
           <Link href="/resources">Recursos</Link>
           {managerAssignment && <Link href="/review">Analisar solicitações</Link>}
-          {isAdmin && <Link href="/admin/spaces">Gerenciar espaços</Link>}
+          {isAdmin && <Link href="/admin/spaces">Gerenciar coordenações</Link>}
           <SignOutButton />
         </nav>
       </header>
@@ -99,8 +106,8 @@ export default async function BookingsPage({ searchParams }: BookingsPageProps) 
           </div>
         )}
 
-        {resources.length > 0 ? (
-          <BookingRequestForm resources={resources} />
+        {coordinations.length > 0 ? (
+          <BookingRequestForm coordinations={coordinations} />
         ) : (
           <div className="resource-empty" role="status">
             <h2>Nenhum recurso cadastrado</h2>
@@ -121,7 +128,7 @@ export default async function BookingsPage({ searchParams }: BookingsPageProps) 
                 <li key={booking.id}>
                   <div>
                     <h3>{booking.resource.name}</h3>
-                    <p>{booking.resource.location}</p>
+                    <p>{booking.resource.coordination.name}</p>
                   </div>
                   <p className="booking-period">
                     {booking.startsAt.toLocaleString("pt-BR")} – {booking.endsAt.toLocaleString("pt-BR")}

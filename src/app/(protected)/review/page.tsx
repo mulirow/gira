@@ -28,7 +28,7 @@ const feedback: Record<string, { title: string; message: string; success?: boole
   },
   unavailable: {
     title: "Solicitação indisponível",
-    message: "Ela já foi analisada ou você não está designado para gerenciar este espaço.",
+    message: "Ela já foi analisada ou você não está designado para gerenciar esta coordenação.",
   },
 };
 
@@ -40,9 +40,9 @@ export default async function ReviewPage({ searchParams }: ReviewPageProps) {
   }
 
   const [managerAssignment, isAdmin] = await Promise.all([
-    prisma.spaceManager.findFirst({
+    prisma.coordinationManager.findFirst({
       where: { managerId: session.user.id },
-      select: { spaceId: true },
+      select: { coordinationId: true },
     }),
     isAdminUser(session.user.id),
   ]);
@@ -55,10 +55,10 @@ export default async function ReviewPage({ searchParams }: ReviewPageProps) {
     prisma.booking.findMany({
       where: {
         status: "PENDING",
-        resource: { space: { managerAssignments: { some: { managerId: session.user.id } } } },
+        resource: { coordination: { managerAssignments: { some: { managerId: session.user.id } } } },
       },
       include: {
-        resource: { select: { name: true, location: true } },
+        resource: { select: { name: true, coordination: { select: { name: true } } } },
         user: { select: { name: true, email: true } },
       },
       orderBy: [{ createdAt: "asc" }, { startsAt: "asc" }],
@@ -77,7 +77,7 @@ export default async function ReviewPage({ searchParams }: ReviewPageProps) {
           <Link href="/dashboard">Painel</Link>
           <Link href="/resources">Recursos</Link>
           <Link href="/bookings">Agendamentos</Link>
-          {isAdmin && <Link href="/admin/spaces">Gerenciar espaços</Link>}
+          {isAdmin && <Link href="/admin/spaces">Gerenciar coordenações</Link>}
           <SignOutButton />
         </nav>
       </header>
@@ -85,7 +85,7 @@ export default async function ReviewPage({ searchParams }: ReviewPageProps) {
       <section className="review-workspace" aria-labelledby="review-heading">
         <div className="resource-catalog-heading">
           <div>
-            <p className="eyebrow">Gestão dos espaços</p>
+            <p className="eyebrow">Gestão das coordenações</p>
             <h1 id="review-heading">Solicitações pendentes</h1>
           </div>
           <p className="resource-count" aria-live="polite">
@@ -112,7 +112,7 @@ export default async function ReviewPage({ searchParams }: ReviewPageProps) {
         {bookings.length === 0 ? (
           <div className="resource-empty" role="status">
             <h2>Nenhuma solicitação pendente</h2>
-            <p>Não há pedidos para os espaços sob sua gestão.</p>
+            <p>Não há pedidos para as coordenações sob sua gestão.</p>
           </div>
         ) : (
           <ul className="review-list">
@@ -120,7 +120,7 @@ export default async function ReviewPage({ searchParams }: ReviewPageProps) {
               <li className="review-item" key={booking.id}>
                 <div className="review-item-heading">
                   <div>
-                    <p className="review-resource-location">{booking.resource.location}</p>
+                    <p className="review-resource-location">{booking.resource.coordination.name}</p>
                     <h2>{booking.resource.name}</h2>
                   </div>
                   <span className="booking-state">Pendente</span>

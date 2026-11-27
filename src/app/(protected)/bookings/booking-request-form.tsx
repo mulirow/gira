@@ -5,11 +5,14 @@ import { requestBooking } from "./actions";
 import ResourceAvailabilityCalendar from "./resource-availability-calendar";
 
 type BookingRequestFormProps = {
-  resources: {
+  coordinations: {
     id: string;
     name: string;
-    location: string;
-    operationalStatus: "AVAILABLE" | "IN_MAINTENANCE" | "BROKEN";
+    resources: {
+      id: string;
+      name: string;
+      operationalStatus: "AVAILABLE" | "IN_MAINTENANCE" | "BROKEN";
+    }[];
   }[];
 };
 
@@ -22,20 +25,20 @@ function toUtcValue(localValue: string) {
   return localValue ? new Date(localValue).toISOString() : "";
 }
 
-export default function BookingRequestForm({ resources }: BookingRequestFormProps) {
+export default function BookingRequestForm({ coordinations }: BookingRequestFormProps) {
   const [minimumStart] = useState(() => {
     const earliestStart = new Date();
     earliestStart.setSeconds(0, 0);
     earliestStart.setMinutes(earliestStart.getMinutes() + 1);
     return toLocalDateTimeValue(earliestStart);
   });
-  const [selectedLocation, setSelectedLocation] = useState("");
+  const [selectedCoordinationId, setSelectedCoordinationId] = useState("");
   const [selectedResourceId, setSelectedResourceId] = useState("");
   const [startLocal, setStartLocal] = useState("");
   const [endLocal, setEndLocal] = useState("");
-  const locations = [...new Set(resources.map((resource) => resource.location))];
-  const locationResources = resources.filter((resource) => resource.location === selectedLocation);
-  const selectedResource = locationResources.find((resource) => resource.id === selectedResourceId);
+  const selectedCoordination = coordinations.find((coordination) => coordination.id === selectedCoordinationId);
+  const resources = selectedCoordination?.resources ?? [];
+  const selectedResource = resources.find((resource) => resource.id === selectedResourceId);
   const isSelectedResourceAvailable = selectedResource?.operationalStatus === "AVAILABLE";
   const minimumEnd = startLocal
     ? toLocalDateTimeValue(new Date(new Date(startLocal).getTime() + 60_000))
@@ -43,20 +46,20 @@ export default function BookingRequestForm({ resources }: BookingRequestFormProp
 
   return (
     <form className="booking-form" action={requestBooking}>
-      <label htmlFor="booking-location">
-        Local
+      <label htmlFor="booking-coordination">
+        Coordenação
         <select
-          id="booking-location"
+          id="booking-coordination"
           required
-          value={selectedLocation}
+          value={selectedCoordinationId}
           onChange={(event) => {
-            setSelectedLocation(event.target.value);
+            setSelectedCoordinationId(event.target.value);
             setSelectedResourceId("");
           }}
         >
-          <option value="" disabled>Selecione um local</option>
-          {locations.map((location) => (
-            <option key={location} value={location}>{location}</option>
+          <option value="" disabled>Selecione uma coordenação</option>
+          {coordinations.map((coordination) => (
+            <option key={coordination.id} value={coordination.id}>{coordination.name}</option>
           ))}
         </select>
       </label>
@@ -66,14 +69,14 @@ export default function BookingRequestForm({ resources }: BookingRequestFormProp
           id="booking-resource"
           name="resourceId"
           required
-          disabled={!selectedLocation}
+          disabled={!selectedCoordination}
           value={selectedResourceId}
           onChange={(event) => setSelectedResourceId(event.target.value)}
         >
           <option value="" disabled>
-            {selectedLocation ? "Selecione um recurso" : "Selecione um local primeiro"}
+            {selectedCoordination ? "Selecione um recurso" : "Selecione uma coordenação primeiro"}
           </option>
-          {locationResources.map((resource) => (
+          {resources.map((resource) => (
             <option
               key={resource.id}
               value={resource.id}

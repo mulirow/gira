@@ -29,13 +29,13 @@ async function requireManager() {
 
 export async function createResource(formData: FormData) {
   const session = await requireManager();
-  const spaceId = formString(formData, "spaceId");
+  const coordinationId = formString(formData, "coordinationId");
   const name = formString(formData, "name");
   const description = formString(formData, "description");
   const status = formString(formData, "operationalStatus");
 
   if (
-    !spaceId ||
+    !coordinationId ||
     name.length < 2 ||
     name.length > 100 ||
     description.length < 2 ||
@@ -45,22 +45,23 @@ export async function createResource(formData: FormData) {
     redirect("/resources/manage?result=invalid");
   }
 
-  const space = await prisma.space.findFirst({
+  const coordination = await prisma.coordination.findFirst({
     where: {
-      id: spaceId,
+      id: coordinationId,
+      isActive: true,
       managerAssignments: { some: { managerId: session.user.id } },
     },
-    select: { name: true },
+    select: { id: true },
   });
 
-  if (!space) redirect("/resources/manage?result=unavailable");
+  if (!coordination) redirect("/resources/manage?result=unavailable");
 
   try {
     await prisma.resource.create({
       data: {
         name,
         description,
-        location: space.name,
+        coordinationId: coordination.id,
         operationalStatus: status as (typeof operationalStatuses)[number],
       },
     });
@@ -89,7 +90,7 @@ export async function updateResourceDetails(formData: FormData) {
     const result = await prisma.resource.updateMany({
       where: {
         id: resourceId,
-        space: { managerAssignments: { some: { managerId: session.user.id } } },
+        coordination: { managerAssignments: { some: { managerId: session.user.id } } },
       },
       data: { name, description },
     });
@@ -119,7 +120,7 @@ export async function updateResourceStatus(formData: FormData) {
   const result = await prisma.resource.updateMany({
     where: {
       id: resourceId,
-      space: { managerAssignments: { some: { managerId: session.user.id } } },
+      coordination: { managerAssignments: { some: { managerId: session.user.id } } },
     },
     data: { operationalStatus: status as (typeof operationalStatuses)[number] },
   });
@@ -143,7 +144,7 @@ export async function deleteResource(formData: FormData) {
       const resource = await transaction.resource.findFirst({
         where: {
           id: resourceId,
-          space: { managerAssignments: { some: { managerId: session.user.id } } },
+          coordination: { managerAssignments: { some: { managerId: session.user.id } } },
         },
         select: { id: true },
       });

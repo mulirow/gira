@@ -47,7 +47,7 @@ export async function approveBooking(formData: FormData) {
     where: {
       id: bookingId,
       status: "PENDING",
-      resource: { space: { managerAssignments: { some: { managerId: session.user.id } } } },
+      resource: { coordination: { managerAssignments: { some: { managerId: session.user.id } } } },
     },
     data: { status: "APPROVED" },
   });
@@ -77,7 +77,7 @@ export async function rejectBooking(formData: FormData) {
     where: {
       id: bookingId,
       status: "PENDING",
-      resource: { space: { managerAssignments: { some: { managerId: session.user.id } } } },
+      resource: { coordination: { managerAssignments: { some: { managerId: session.user.id } } } },
     },
     data: { status: "REJECTED", rejectionReason: reason },
   });
@@ -121,7 +121,7 @@ export async function requestBooking(formData: FormData) {
     where: {
       id: resourceId,
       operationalStatus: "AVAILABLE",
-      space: { isActive: true },
+      coordination: { isActive: true },
     },
     select: { id: true },
   });

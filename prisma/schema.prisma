@@ -24,7 +24,7 @@ model User {
   sessions      Session[]
   accounts      Account[]
   bookings      Booking[]
-  managedSpaces SpaceManager[]
+  managedCoordinations CoordinationManager[]
 }
 
 model Session {
@@ -75,16 +75,15 @@ model Resource {
   id                String                    @id @default(cuid())
   name              String
   description       String
-  location          String
+  coordinationId    String
   operationalStatus ResourceOperationalStatus @default(AVAILABLE)
   createdAt         DateTime                  @default(now())
   updatedAt         DateTime                  @updatedAt
   bookings          Booking[]
-  space             Space                     @relation(fields: [location], references: [name], onDelete: Restrict, onUpdate: Cascade)
+  coordination      Coordination              @relation(fields: [coordinationId], references: [id], onDelete: Restrict)
 
   @@index([operationalStatus, name])
-  @@index([location])
-  @@unique([location, name])
+  @@unique([coordinationId, name])
 }
 
 enum ResourceOperationalStatus {
@@ -93,24 +92,24 @@ enum ResourceOperationalStatus {
   BROKEN
 }
 
-model Space {
+model Coordination {
   id                 String         @id @default(cuid())
   name               String         @unique
   isActive           Boolean        @default(true)
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
   resources          Resource[]
-  managerAssignments SpaceManager[]
+  managerAssignments CoordinationManager[]
 }
 
-model SpaceManager {
-  spaceId    String
-  managerId  String
-  assignedAt DateTime @default(now())
-  space      Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  manager    User     @relation(fields: [managerId], references: [id], onDelete: Cascade)
+model CoordinationManager {
+  coordinationId String
+  managerId      String
+  assignedAt     DateTime     @default(now())
+  coordination   Coordination @relation(fields: [coordinationId], references: [id], onDelete: Cascade)
+  manager        User         @relation(fields: [managerId], references: [id], onDelete: Cascade)
 
-  @@id([spaceId, managerId])
+  @@id([coordinationId, managerId])
   @@index([managerId])
 }
 
