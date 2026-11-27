@@ -1,0 +1,9 @@
+.git
+**/.env*
+**/*.pem
+node_modules
+.next
+coverage
+src/generated/prisma
+*.tsbuildinfo
+next-env.d.ts
