@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
+import { parseBookingPeriod } from "@/lib/booking-period";
 import { prisma } from "@/lib/prisma";
 
 export async function cancelBooking(formData: FormData) {
@@ -93,29 +94,11 @@ export async function requestBooking(formData: FormData) {
   }
 
   const resourceId = formData.get("resourceId");
-  const startsAtValue = formData.get("startsAt");
-  const endsAtValue = formData.get("endsAt");
-
-  if (
-    typeof resourceId !== "string" ||
-    typeof startsAtValue !== "string" ||
-    typeof endsAtValue !== "string"
-  ) {
+  const period = parseBookingPeriod(formData.get("startsAt"), formData.get("endsAt"), new Date());
+  if (typeof resourceId !== "string" || !period) {
     redirect("/bookings?result=invalid");
   }
-
-  const startsAt = new Date(startsAtValue);
-  const endsAt = new Date(endsAtValue);
-  const now = new Date();
-
-  if (
-    Number.isNaN(startsAt.getTime()) ||
-    Number.isNaN(endsAt.getTime()) ||
-    startsAt <= now ||
-    endsAt <= startsAt
-  ) {
-    redirect("/bookings?result=invalid");
-  }
+  const { startsAt, endsAt } = period;
 
   const resource = await prisma.resource.findFirst({
     where: {

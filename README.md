@@ -37,3 +37,15 @@ npm run db:generate
 npm run db:migrate
 npm run dev
 ```
+
+## Testes automatizados
+
+Instale o Chromium do Playwright uma vez e rode a suíte com o Docker ligado.
+
+```bash
+npm ci
+npx playwright install chromium --only-shell
+npm test
+```
+
+Os scripts `npm run test:unit`, `npm run test:integration` e `npm run test:e2e` também funcionam separadamente. Integração e e2e criam um PostgreSQL descartável, aplicam as migrações e removem o banco ao terminar. O e2e compila o Next.js, inicia a aplicação na porta local 3130 e cria sessões de teste sem acessar o Google.
