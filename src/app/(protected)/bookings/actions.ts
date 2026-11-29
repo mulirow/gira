@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
+import { createBookingStatusNotification } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
 
 export async function cancelBooking(formData: FormData) {
@@ -43,16 +44,26 @@ export async function approveBooking(formData: FormData) {
     redirect("/review?result=unavailable");
   }
 
-  const result = await prisma.booking.updateMany({
-    where: {
-      id: bookingId,
-      status: "PENDING",
-      resource: { space: { managerAssignments: { some: { managerId: session.user.id } } } },
-    },
-    data: { status: "APPROVED" },
+  // Mudança de status + notificação na mesma transação: se a notificação
+  // falhar, a aprovação é desfeita (e vice-versa). O redirect fica FORA,
+  // porque redirect() lança uma exceção e faria o rollback da transação.
+  const approved = await prisma.$transaction(async (transaction) => {
+    const result = await transaction.booking.updateMany({
+      where: {
+        id: bookingId,
+        status: "PENDING",
+        resource: { space: { managerAssignments: { some: { managerId: session.user.id } } } },
+      },
+      data: { status: "APPROVED" },
+    });
+
+    if (result.count !== 1) return false;
+
+    await createBookingStatusNotification(transaction, bookingId, "APPROVED");
+    return true;
   });
 
-  redirect(`/review?result=${result.count === 1 ? "approved" : "unavailable"}`);
+  redirect(`/review?result=${approved ? "approved" : "unavailable"}`);
 }
 
 export async function rejectBooking(formData: FormData) {
@@ -73,16 +84,54 @@ export async function rejectBooking(formData: FormData) {
     redirect("/review?result=invalid");
   }
 
-  const result = await prisma.booking.updateMany({
-    where: {
-      id: bookingId,
-      status: "PENDING",
-      resource: { space: { managerAssignments: { some: { managerId: session.user.id } } } },
-    },
-    data: { status: "REJECTED", rejectionReason: reason },
+  const rejected = await prisma.$transaction(async (transaction) => {
+    const result = await transaction.booking.updateMany({
+      where: {
+        id: bookingId,
+        status: "PENDING",
+        resource: { space: { managerAssignments: { some: { managerId: session.user.id } } } },
+      },
+      data: { status: "REJECTED", rejectionReason: reason },
+    });
+
+    if (result.count !== 1) return false;
+
+    await createBookingStatusNotification(transaction, bookingId, "REJECTED");
+    return true;
   });
 
-  redirect(`/review?result=${result.count === 1 ? "rejected" : "unavailable"}`);
+  redirect(`/review?result=${rejected ? "rejected" : "unavailable"}`);
+}
+
+export async function cancelBookingAsManager(formData: FormData) {
+  const session = await auth.api.getSession({ headers: await headers() });
+
+  if (!session) {
+    redirect("/login");
+  }
+
+  const bookingId = formData.get("bookingId");
+  if (typeof bookingId !== "string" || bookingId.length === 0) {
+    redirect("/review?result=cancel-unavailable");
+  }
+
+  const canceled = await prisma.$transaction(async (transaction) => {
+    const result = await transaction.booking.updateMany({
+      where: {
+        id: bookingId,
+        startsAt: { gt: new Date() },
+        status: { in: ["PENDING", "APPROVED"] },
+        resource: { space: { managerAssignments: { some: { managerId: session.user.id } } } },
+      },
+      data: { status: "CANCELED" },
+    });
+
+    if (result.count !== 1) return false;
+    await createBookingStatusNotification(transaction, bookingId, "CANCELED");
+    return true;
+  });
+
+  redirect(`/review?result=${canceled ? "canceled" : "cancel-unavailable"}`);
 }
 
 export async function requestBooking(formData: FormData) {

@@ -1,11 +1,12 @@
 import { headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import NotificationsLink from "@/components/notifications-link";
 import SignOutButton from "@/components/sign-out-button";
 import { auth } from "@/lib/auth";
 import { isAdminUser } from "@/lib/admin";
 import { prisma } from "@/lib/prisma";
-import { approveBooking, rejectBooking } from "../bookings/actions";
+import { approveBooking, cancelBookingAsManager, rejectBooking } from "../bookings/actions";
 
 type ReviewPageProps = {
   searchParams: Promise<{ result?: string }>;
@@ -21,6 +22,15 @@ const feedback: Record<string, { title: string; message: string; success?: boole
     title: "Solicitação recusada",
     message: "A justificativa foi registrada e ficará visível para quem solicitou.",
     success: true,
+  },
+  canceled: {
+    title: "Reserva cancelada",
+    message: "O cancelamento ficará visível para quem solicitou.",
+    success: true,
+  },
+  "cancel-unavailable": {
+    title: "Reserva indisponível para cancelamento",
+    message: "Confira se a reserva ainda está ativa, se o horário não começou e se o espaço está sob sua gestão.",
   },
   invalid: {
     title: "Informe um motivo para recusar",
@@ -51,17 +61,21 @@ export default async function ReviewPage({ searchParams }: ReviewPageProps) {
     redirect("/dashboard");
   }
 
+  const now = new Date();
   const [bookings, params] = await Promise.all([
     prisma.booking.findMany({
       where: {
-        status: "PENDING",
+        OR: [
+          { status: "PENDING" },
+          { status: "APPROVED", startsAt: { gt: now } },
+        ],
         resource: { space: { managerAssignments: { some: { managerId: session.user.id } } } },
       },
       include: {
         resource: { select: { name: true, location: true } },
         user: { select: { name: true, email: true } },
       },
-      orderBy: [{ createdAt: "asc" }, { startsAt: "asc" }],
+      orderBy: [{ status: "asc" }, { createdAt: "asc" }, { startsAt: "asc" }],
     }),
     searchParams,
   ]);
@@ -78,6 +92,7 @@ export default async function ReviewPage({ searchParams }: ReviewPageProps) {
           <Link href="/resources">Recursos</Link>
           <Link href="/bookings">Agendamentos</Link>
           {isAdmin && <Link href="/admin/spaces">Gerenciar espaços</Link>}
+          <NotificationsLink userId={session.user.id} />
           <SignOutButton />
         </nav>
       </header>
@@ -86,7 +101,7 @@ export default async function ReviewPage({ searchParams }: ReviewPageProps) {
         <div className="resource-catalog-heading">
           <div>
             <p className="eyebrow">Gestão dos espaços</p>
-            <h1 id="review-heading">Solicitações pendentes</h1>
+            <h1 id="review-heading">Solicitações de reserva</h1>
           </div>
           <p className="resource-count" aria-live="polite">
             {bookings.length} {bookings.length === 1 ? "solicitação" : "solicitações"}
@@ -111,7 +126,7 @@ export default async function ReviewPage({ searchParams }: ReviewPageProps) {
 
         {bookings.length === 0 ? (
           <div className="resource-empty" role="status">
-            <h2>Nenhuma solicitação pendente</h2>
+            <h2>Nenhuma solicitação pendente ou reserva confirmada futura</h2>
             <p>Não há pedidos para os espaços sob sua gestão.</p>
           </div>
         ) : (
@@ -123,7 +138,9 @@ export default async function ReviewPage({ searchParams }: ReviewPageProps) {
                     <p className="review-resource-location">{booking.resource.location}</p>
                     <h2>{booking.resource.name}</h2>
                   </div>
-                  <span className="booking-state">Pendente</span>
+                  <span className={`booking-state${booking.status === "APPROVED" ? " is-approved" : ""}`}>
+                    {booking.status === "APPROVED" ? "Aprovada" : "Pendente"}
+                  </span>
                 </div>
                 <dl className="review-details">
                   <div>
@@ -142,25 +159,38 @@ export default async function ReviewPage({ searchParams }: ReviewPageProps) {
                   </div>
                 </dl>
                 <div className="review-actions">
-                  <form action={approveBooking}>
-                    <input type="hidden" name="bookingId" value={booking.id} />
-                    <button className="review-approve-button" type="submit">Aprovar</button>
-                  </form>
-                  <details className="review-reject">
-                    <summary>Rejeitar</summary>
-                    <form action={rejectBooking}>
-                      <input type="hidden" name="bookingId" value={booking.id} />
-                      <label htmlFor={`reason-${booking.id}`}>Motivo da recusa</label>
-                      <textarea
-                        id={`reason-${booking.id}`}
-                        name="reason"
-                        maxLength={300}
-                        required
-                        rows={3}
-                      />
-                      <button className="review-reject-button" type="submit">Confirmar recusa</button>
-                    </form>
-                  </details>
+                  {booking.status === "PENDING" && (
+                    <>
+                        <form action={approveBooking}>
+                          <input type="hidden" name="bookingId" value={booking.id} />
+                          <button className="review-approve-button" type="submit">Aprovar</button>
+                        </form>
+                        <details className="review-reject">
+                          <summary>Rejeitar</summary>
+                          <form action={rejectBooking}>
+                            <input type="hidden" name="bookingId" value={booking.id} />
+                            <label htmlFor={`reason-${booking.id}`}>Motivo da recusa</label>
+                            <textarea
+                              id={`reason-${booking.id}`}
+                              name="reason"
+                              maxLength={300}
+                              required
+                              rows={3}
+                            />
+                            <button className="review-reject-button" type="submit">Confirmar recusa</button>
+                          </form>
+                        </details>
+                    </>
+                  )}
+                  {booking.startsAt > now && (
+                    <details className="review-reject">
+                      <summary>Cancelar reserva</summary>
+                      <form action={cancelBookingAsManager}>
+                        <input type="hidden" name="bookingId" value={booking.id} />
+                        <button className="review-reject-button" type="submit">Confirmar cancelamento</button>
+                      </form>
+                    </details>
+                  )}
                 </div>
               </li>
             ))}
