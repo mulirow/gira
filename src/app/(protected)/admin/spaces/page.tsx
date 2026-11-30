@@ -1,4 +1,5 @@
 import Link from "next/link";
+import NotificationsLink from "@/components/notifications-link";
 import SignOutButton from "@/components/sign-out-button";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin";
@@ -32,7 +33,7 @@ const feedback: Record<string, string> = {
 };
 
 export default async function AdminSpacesPage({ searchParams }: AdminSpacesPageProps) {
-  await requireAdmin();
+  const session = await requireAdmin();
   const params = await searchParams;
   const query = params.q?.trim() ?? "";
 
@@ -71,6 +72,7 @@ export default async function AdminSpacesPage({ searchParams }: AdminSpacesPageP
         <nav className="resources-navigation" aria-label="Navegação principal">
           <Link href="/dashboard">Painel</Link>
           <Link href="/resources">Recursos</Link>
+          <NotificationsLink userId={session.user.id} />
           <SignOutButton />
         </nav>
       </header>
