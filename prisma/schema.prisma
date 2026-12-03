@@ -8,6 +8,13 @@ generator client {
   output   = "../src/generated/prisma"
 }
 
+// Client used by backend/ (Fastify). The Next app keeps using the generator above.
+generator backend {
+  provider     = "prisma-client"
+  output       = "../backend/src/generated/prisma"
+  moduleFormat = "esm"
+}
+
 datasource db {
   provider = "postgresql"
 }
@@ -121,6 +128,9 @@ enum BookingStatus {
   CANCELED
 }
 
+/// No two PENDING/APPROVED bookings of the same resource may overlap, and endsAt must be after startsAt.
+/// Enforced by the database (migration 20261203000000_booking_no_overlap): the constraints
+/// "Booking_no_overlap" (EXCLUDE USING gist) and "Booking_valid_period" (CHECK) are not modeled by Prisma.
 model Booking {
   id              String        @id @default(cuid())
   resourceId      String
