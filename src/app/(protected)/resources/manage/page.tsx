@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import NotificationsLink from "@/components/notifications-link";
 import SignOutButton from "@/components/sign-out-button";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -62,6 +63,7 @@ export default async function ManageResourcesPage({ searchParams }: ManageResour
           <Link href="/resources">Catálogo</Link>
           <Link href="/bookings">Agendamentos</Link>
           <Link href="/review">Analisar solicitações</Link>
+          <NotificationsLink userId={session.user.id} />
           <SignOutButton />
         </nav>
       </header>

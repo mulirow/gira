@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import NotificationsLink from "@/components/notifications-link";
 import SignOutButton from "@/components/sign-out-button";
 import { auth } from "@/lib/auth";
 import { isAdminUser } from "@/lib/admin";
@@ -76,6 +77,7 @@ export default async function BookingsPage({ searchParams }: BookingsPageProps) 
           <Link href="/resources">Recursos</Link>
           {managerAssignment && <Link href="/review">Analisar solicitações</Link>}
           {isAdmin && <Link href="/admin/spaces">Gerenciar coordenações</Link>}
+          <NotificationsLink userId={session.user.id} />
           <SignOutButton />
         </nav>
       </header>

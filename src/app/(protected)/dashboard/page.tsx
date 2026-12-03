@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { isAdminUser } from "@/lib/admin";
 import { prisma } from "@/lib/prisma";
+import NotificationsLink from "@/components/notifications-link";
 import SignOutButton from "@/components/sign-out-button";
 import { cancelBooking } from "../bookings/actions";
 
@@ -86,6 +87,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
           <Link href="/bookings">Agendamentos</Link>
           {managerAssignment && <Link href="/review">Analisar solicitações</Link>}
           {isAdmin && <Link href="/admin/spaces">Gerenciar coordenações</Link>}
+          <NotificationsLink userId={session.user.id} />
           <SignOutButton />
         </nav>
       </header>

@@ -25,6 +25,7 @@ model User {
   accounts      Account[]
   bookings      Booking[]
   managedCoordinations CoordinationManager[]
+  notifications Notification[]
 }
 
 model Session {
@@ -130,9 +131,33 @@ model Booking {
   rejectionReason String?       @db.VarChar(300)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
-  resource        Resource      @relation(fields: [resourceId], references: [id], onDelete: Restrict)
-  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resource        Resource       @relation(fields: [resourceId], references: [id], onDelete: Restrict)
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notifications   Notification[]
 
   @@index([resourceId, startsAt, endsAt, status])
   @@index([userId, createdAt])
+}
+
+// Notificação enviada ao solicitante quando um gestor muda o status da reserva.
+// Os dados do recurso e do período são uma "foto" do momento da mudança:
+// se o recurso for renomeado depois, a notificação continua contando o que aconteceu.
+model Notification {
+  id               String        @id @default(cuid())
+  userId           String
+  bookingId        String
+  status           BookingStatus
+  resourceName     String
+  resourceLocation String
+  startsAt         DateTime      @db.Timestamptz(3)
+  endsAt           DateTime      @db.Timestamptz(3)
+  reason           String?       @db.VarChar(300)
+  readAt           DateTime?
+  createdAt        DateTime      @default(now())
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  booking          Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+  @@index([bookingId])
 }
