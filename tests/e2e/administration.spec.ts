@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import type { BrowserContext } from "@playwright/test";
 import { createAdministrator } from "../support/admin-fixture";
@@ -15,7 +16,9 @@ async function signInAs(context: BrowserContext, userId: string) {
 
 test("administra coordenação e acessos de gestores pelo painel", async ({ page, context }) => {
   const administrator = await createAdministrator();
-  const { managerId, requesterId } = await createBookingFixture();
+  const { managerId, otherManagerId, requesterId } = await createBookingFixture();
+  // The fixture's other manager has the id "outro-gestor-<id>", whose e-mail contains the searched one.
+  await testPrisma.user.update({ where: { id: otherManagerId }, data: { email: `letras-${randomUUID()}@ufpe.br` } });
   const manager = await testPrisma.user.findUniqueOrThrow({ where: { id: managerId } });
 
   await page.goto("/admin/spaces");
@@ -117,7 +120,7 @@ test("gestor cadastra, edita e exclui sala, e o catálogo aplica os filtros", as
   const updatedName = `Estúdio ${managerId}`;
   await openEditor.click();
   await edit.getByLabel("Nome", { exact: true }).fill(updatedName);
-  await edit.getByLabel("Descrição", { exact: true }).fill("Estúdio de música");
+  await edit.getByLabel("Descrição").fill("Estúdio de música");
   await saveEdit.click();
   await expect(page.getByRole("status").filter({ hasText: "Informações do recurso atualizadas." })).toBeVisible();
 
