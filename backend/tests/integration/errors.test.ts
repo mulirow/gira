@@ -47,6 +47,20 @@ describe("error handling", () => {
     expect(res.json()).toEqual({ code: "ROOM_BUSY", message: "Sala ocupada." });
   });
 
+  it.each([
+    [500, "Erro interno do servidor. Tente novamente mais tarde."],
+    [503, "Serviço temporariamente indisponível."],
+  ])("keeps the code but replaces the message of DomainError with status %i", async (status, message) => {
+    const app = buildTestApp();
+    app.get("/x", async () => {
+      throw new DomainError("X", status, "SENTINELA");
+    });
+    const res = await app.inject({ method: "GET", url: "/x" });
+    expect(res.statusCode).toBe(status);
+    expect(res.json()).toEqual({ code: "X", message });
+    expect(res.body).not.toContain("SENTINELA");
+  });
+
   it("returns a generic 500 without leaking the internal error", async () => {
     const res = await buildErrorApp().inject({ method: "GET", url: "/boom" });
     expect(res.statusCode).toBe(500);
