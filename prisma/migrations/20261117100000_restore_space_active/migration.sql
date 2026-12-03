@@ -1,2 +1,0 @@
-ALTER TABLE "Space"
-    ADD COLUMN "isActive" BOOLEAN NOT NULL DEFAULT true;

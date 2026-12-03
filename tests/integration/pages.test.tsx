@@ -19,6 +19,8 @@ vi.mock("next/navigation", async (importOriginal) => ({
     throw new Error(location);
   },
 }));
+// Async Server Component (queries the DB itself); renderToStaticMarkup cannot suspend.
+vi.mock("@/components/notifications-link", () => ({ default: () => null }));
 vi.mock("next/font/google", () => ({
   Geist: () => ({ variable: "font-geist" }),
   Geist_Mono: () => ({ variable: "font-geist-mono" }),
@@ -153,7 +155,7 @@ test("mostra o feedback da reserva e limita o histórico aos vinte pedidos mais 
   expect(html).not.toContain(archived.name);
 });
 
-test("a revisão mostra só pendências da coordenação do gestor e apresenta o resultado da recusa", async () => {
+test("a revisão mostra pendências e reservas futuras aprovadas da coordenação do gestor e apresenta o resultado da recusa", async () => {
   const { requesterId, managerId, otherManagerId, resource, coordination } = await createBookingFixture();
   await testPrisma.booking.createMany({
     data: [
@@ -170,9 +172,9 @@ test("a revisão mostra só pendências da coordenação do gestor e apresenta o
   const html = renderToStaticMarkup(await ReviewPage(params({ result: "rejected" })));
   expect(html).toContain(coordination.name);
   expect(html).toContain("Solicitação recusada");
-  expect(html).toContain("1 solicitação");
+  expect(html).toContain("2 solicitações");
   expect(html).toContain("Motivo da recusa");
-  expect(html.match(/review-item/g)).toHaveLength(1);
+  expect(html.match(/class="review-item"/g)).toHaveLength(2);
 });
 
 test("busca candidatos por nome ou e-mail e mostra ação de restaurar para coordenação arquivada", async () => {
