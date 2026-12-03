@@ -8,6 +8,7 @@ RUN apt-get update \
 FROM base AS migrate
 USER node
 COPY --chown=node:node package.json package-lock.json ./
+COPY --chown=node:node backend/package.json ./backend/
 RUN npm ci
 COPY --chown=node:node prisma.config.ts ./
 COPY --chown=node:node prisma ./prisma

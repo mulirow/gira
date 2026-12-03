@@ -1,7 +1,8 @@
 .git
 **/.env*
 **/*.pem
-node_modules
+**/node_modules
+backend/dist
 .next
 coverage
 test-results
