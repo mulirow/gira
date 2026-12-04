@@ -42,13 +42,20 @@ export function createAuth(env: Env, prisma: PrismaClient, log?: AuthLog) {
         },
       },
     },
-    account: { accountLinking: { enabled: false } },
+    // Google access/refresh/id tokens are stored encrypted (a leaked database dump cannot be replayed).
+    account: { accountLinking: { enabled: false }, encryptOAuthTokens: true },
     user: {
       additionalFields: {
         isAdmin: { type: "boolean", required: false, defaultValue: false, input: false },
       },
     },
     databaseHooks: {
+      // encryptOAuthTokens covers the access and refresh tokens only; the id_token (a signed JWT with
+      // the user's e-mail) would be stored in plain text, and nothing here needs it. Do not keep it.
+      account: {
+        create: { before: async (account) => ({ data: { ...account, idToken: null } }) },
+        update: { before: async (account) => ({ data: { ...account, idToken: null } }) },
+      },
       user: {
         create: {
           before: async (user) => {

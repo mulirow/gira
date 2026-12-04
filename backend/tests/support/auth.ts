@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { testUtils } from "better-auth/plugins";
@@ -18,15 +17,4 @@ export async function createSessionFactory(prisma: PrismaClient) {
   return (await testAuth.$context).test;
 }
 
-export async function createUser(prisma: PrismaClient, options: { isAdmin?: boolean; email?: string } = {}) {
-  const id = randomUUID();
-  return prisma.user.create({
-    data: {
-      id,
-      name: "Usuário de teste",
-      email: options.email ?? `${id}@ufpe.br`,
-      emailVerified: true,
-      isAdmin: options.isAdmin ?? false,
-    },
-  });
-}
+export { createUser } from "./factories.js";

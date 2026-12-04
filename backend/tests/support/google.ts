@@ -39,7 +39,13 @@ export function mockGoogleTokenExchange(profile: GoogleProfile) {
   const fetchGoogle = vi.fn(async (input: string | URL | Request) => {
     const url = input instanceof Request ? input.url : String(input);
     if (url === GOOGLE_TOKEN_URL) {
-      return Response.json({ access_token: "google-test-access-token", token_type: "Bearer", expires_in: 300, id_token: idToken });
+      return Response.json({
+        access_token: "google-test-access-token",
+        refresh_token: "google-test-refresh-token",
+        token_type: "Bearer",
+        expires_in: 300,
+        id_token: idToken,
+      });
     }
     if (url === GOOGLE_KEYS_URL) {
       return Response.json({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: keyId }] });
