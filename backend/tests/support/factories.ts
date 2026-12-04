@@ -33,9 +33,18 @@ export function createCoordination(
   });
 }
 
-export function createResource(prisma: PrismaClient, coordinationId: string, options: { name?: string } = {}) {
+export function createResource(
+  prisma: PrismaClient,
+  coordinationId: string,
+  options: { name?: string; description?: string; operationalStatus?: "AVAILABLE" | "IN_MAINTENANCE" | "BROKEN" } = {},
+) {
   return prisma.resource.create({
-    data: { coordinationId, name: options.name ?? `Sala ${randomUUID()}`, description: "Sala de teste" },
+    data: {
+      coordinationId,
+      name: options.name ?? `Sala ${randomUUID()}`,
+      description: options.description ?? "Sala de teste",
+      operationalStatus: options.operationalStatus ?? "AVAILABLE",
+    },
   });
 }
 

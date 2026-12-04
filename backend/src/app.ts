@@ -3,6 +3,7 @@ import Fastify from "fastify";
 import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from "fastify-type-provider-zod";
 import type { Env } from "./config/env.js";
 import { createAdminCoordinationsController } from "./controllers/admin-coordinations-controller.js";
+import { createResourcesController } from "./controllers/resources-controller.js";
 import { createHealthController } from "./controllers/health-controller.js";
 import { createMeController } from "./controllers/me-controller.js";
 import { createAuth, type Auth } from "./lib/auth.js";
@@ -13,8 +14,10 @@ import { registerOpenapi } from "./plugins/openapi.js";
 import { createCoordinationRepository } from "./repositories/coordination-repository.js";
 import { createHealthRepository } from "./repositories/health-repository.js";
 import type { PrismaClient } from "./repositories/prisma-client.js";
+import { createResourceRepository } from "./repositories/resource-repository.js";
 import { createUserRepository } from "./repositories/user-repository.js";
 import { adminCoordinationsRoutes } from "./routes/admin-coordinations.js";
+import { resourcesRoutes } from "./routes/resources.js";
 import { healthRoutes } from "./routes/health.js";
 import { meRoutes } from "./routes/me.js";
 
@@ -53,7 +56,7 @@ export function buildApp(env: Env, deps: AppDeps) {
   });
 
   registerErrorHandler(app);
-  registerOpenapi(app);
+  registerOpenapi(app, env);
   const auth =
     deps.auth ??
     createAuth(env, deps.prisma, {
@@ -73,6 +76,9 @@ export function buildApp(env: Env, deps: AppDeps) {
       users: userRepository,
       now: () => new Date(),
     }),
+  });
+  typedApp.register(resourcesRoutes, {
+    controller: createResourcesController({ resources: createResourceRepository(deps.prisma), users: userRepository }),
   });
   typedApp.register(healthRoutes, { controller: createHealthController(createHealthRepository(deps.prisma)) });
   return typedApp;

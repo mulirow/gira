@@ -19,3 +19,16 @@ export const errorResponseSchema = z
   .meta({ id: "ErrorResponse" });
 
 export type ErrorResponse = z.infer<typeof errorResponseSchema>;
+
+// Control and invisible characters (newline, \u0000, zero-width space, RLO...) never belong in names or searches.
+const SINGLE_LINE_TEXT = /^[^\p{Cc}\p{Cf}]+$/u;
+const SINGLE_LINE_TEXT_MESSAGE = "Não pode conter caracteres de controle ou invisíveis.";
+// Free text may also have line breaks and tabs; every other control or invisible character is still refused.
+const MULTILINE_TEXT = /^(?:[^\p{Cc}\p{Cf}]|[\n\r\t])+$/u;
+const MULTILINE_TEXT_MESSAGE = "Não pode conter caracteres de controle ou invisíveis, exceto quebras de linha e tabulação.";
+
+export const singleLineTextSchema = (min: number, max: number) =>
+  z.string().trim().min(min).max(max).regex(SINGLE_LINE_TEXT, SINGLE_LINE_TEXT_MESSAGE);
+
+export const multilineTextSchema = (min: number, max: number) =>
+  z.string().trim().min(min).max(max).regex(MULTILINE_TEXT, MULTILINE_TEXT_MESSAGE);

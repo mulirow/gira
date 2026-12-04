@@ -11,4 +11,6 @@ export interface UserProfile {
 export interface UserStore {
   findProfile(userId: string): Promise<UserProfile | null>;
   exists(userId: string): Promise<boolean>;
+  // Always read from the database (never cached): a revoked manager loses access on the next request.
+  managedCoordinationIds(userId: string): Promise<string[]>;
 }
