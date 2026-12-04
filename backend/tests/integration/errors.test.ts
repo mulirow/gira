@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { DomainError } from "../../src/lib/errors.js";
-import { buildTestApp } from "./helpers.js";
+import { buildTestApp, testEnv } from "./helpers.js";
+
+const fromFrontend = { origin: testEnv.FRONTEND_URL };
 
 function buildErrorApp() {
   const app = buildTestApp();
@@ -25,7 +27,7 @@ describe("error handling", () => {
   });
 
   it("returns 400 VALIDATION_ERROR with path + message only", async () => {
-    const res = await buildErrorApp().inject({ method: "POST", url: "/validate", payload: { age: "SENTINEL_VALUE" } });
+    const res = await buildErrorApp().inject({ method: "POST", url: "/validate", headers: fromFrontend, payload: { age: "SENTINEL_VALUE" } });
     const body = res.json();
     expect(res.statusCode).toBe(400);
     expect(body.code).toBe("VALIDATION_ERROR");
@@ -36,7 +38,7 @@ describe("error handling", () => {
   it("does not echo unrecognized key names", async () => {
     const app = buildTestApp();
     app.post("/strict", { schema: { body: z.strictObject({ a: z.string() }) } }, async () => ({ ok: true }));
-    const res = await app.inject({ method: "POST", url: "/strict", payload: { a: "x", SENTINEL_KEY: 1 } });
+    const res = await app.inject({ method: "POST", url: "/strict", headers: fromFrontend, payload: { a: "x", SENTINEL_KEY: 1 } });
     expect(res.statusCode).toBe(400);
     expect(res.body).not.toContain("SENTINEL_KEY");
   });
@@ -45,6 +47,20 @@ describe("error handling", () => {
     const res = await buildErrorApp().inject({ method: "GET", url: "/domain" });
     expect(res.statusCode).toBe(409);
     expect(res.json()).toEqual({ code: "ROOM_BUSY", message: "Sala ocupada." });
+  });
+
+  it.each([
+    [500, "Erro interno do servidor. Tente novamente mais tarde."],
+    [503, "Serviço temporariamente indisponível."],
+  ])("keeps the code but replaces the message of DomainError with status %i", async (status, message) => {
+    const app = buildTestApp();
+    app.get("/x", async () => {
+      throw new DomainError("X", status, "SENTINELA");
+    });
+    const res = await app.inject({ method: "GET", url: "/x" });
+    expect(res.statusCode).toBe(status);
+    expect(res.json()).toEqual({ code: "X", message });
+    expect(res.body).not.toContain("SENTINELA");
   });
 
   it("returns a generic 500 without leaking the internal error", async () => {
@@ -59,7 +75,7 @@ describe("error handling", () => {
     const res = await buildErrorApp().inject({
       method: "POST",
       url: "/validate",
-      headers: { "content-type": "application/json" },
+      headers: { ...fromFrontend, "content-type": "application/json" },
       payload: '{"x":SEGREDO',
     });
     expect(res.statusCode).toBe(400);
@@ -71,7 +87,7 @@ describe("error handling", () => {
     const res = await buildErrorApp().inject({
       method: "POST",
       url: "/validate",
-      headers: { "content-type": "application/xml" },
+      headers: { ...fromFrontend, "content-type": "application/xml" },
       payload: "SEGREDO",
     });
     expect(res.statusCode).toBe(415);
@@ -82,7 +98,7 @@ describe("error handling", () => {
     const res = await buildErrorApp().inject({
       method: "POST",
       url: "/validate",
-      headers: { "content-type": "application/json" },
+      headers: { ...fromFrontend, "content-type": "application/json" },
       payload: JSON.stringify({ age: 1, pad: "x".repeat(65 * 1024) }),
     });
     expect(res.statusCode).toBe(413);

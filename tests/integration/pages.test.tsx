@@ -26,6 +26,15 @@ vi.mock("next/font/google", () => ({
   Geist_Mono: () => ({ variable: "font-geist-mono" }),
 }));
 
+// Same day as futureBookingPeriod(), two hours later: active bookings of one resource cannot overlap.
+function laterBookingPeriod() {
+  const { startsAt, endsAt } = futureBookingPeriod();
+  return {
+    startsAt: new Date(startsAt.getTime() + 2 * 60 * 60 * 1000),
+    endsAt: new Date(endsAt.getTime() + 2 * 60 * 60 * 1000),
+  };
+}
+
 beforeEach(() => {
   vi.mocked(headers).mockResolvedValue(new Headers());
 });
@@ -160,7 +169,7 @@ test("a revisão mostra pendências e reservas futuras aprovadas da coordenaçã
   await testPrisma.booking.createMany({
     data: [
       { userId: requesterId, resourceId: resource.id, ...futureBookingPeriod() },
-      { userId: requesterId, resourceId: resource.id, ...futureBookingPeriod(), status: "APPROVED" },
+      { userId: requesterId, resourceId: resource.id, ...laterBookingPeriod(), status: "APPROVED" },
     ],
   });
 

@@ -47,3 +47,5 @@ next-env.d.ts
 
 # backend
 /backend/dist
+/backend/src/generated
+/backend/node_modules

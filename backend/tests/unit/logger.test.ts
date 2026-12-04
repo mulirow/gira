@@ -33,6 +33,17 @@ describe("buildLoggerOptions", () => {
     expect(lines[0]).not.toMatch(/Bearer tok|sid=abc|sid=zzz/);
   });
 
+  it("redacts headers logged outside req/res", () => {
+    const { logger, lines } = capture();
+    logger.info({ headers: { cookie: "sid=abc", authorization: "Bearer tok", "set-cookie": ["sid=zzz"], accept: "x" } }, "top");
+    logger.info({ upstream: { headers: { cookie: "sid=abc", authorization: "Bearer tok", "set-cookie": ["sid=zzz"] } } }, "nested");
+    for (const line of lines) {
+      expect(line).not.toMatch(/Bearer tok|sid=abc|sid=zzz/);
+      expect(line).toContain("[REDACTED]");
+    }
+    expect(JSON.parse(lines[0] ?? "{}").headers.accept).toBe("x");
+  });
+
   it("uses LOG_LEVEL", () => {
     expect(buildLoggerOptions({ NODE_ENV: "test", LOG_LEVEL: "warn" }).level).toBe("warn");
   });

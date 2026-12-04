@@ -1,22 +1,22 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { hasZodFastifySchemaValidationErrors } from "fastify-type-provider-zod";
 import { DomainError } from "../lib/errors.js";
+import type { ErrorResponse } from "../schemas/common.js";
 
-interface ErrorBody {
-  code: string;
-  message: string;
-  details?: { path: string; message: string }[];
-}
-
-const GENERIC_CLIENT_ERROR: ErrorBody = { code: "BAD_REQUEST", message: "Requisição inválida." };
+const GENERIC_CLIENT_ERROR: ErrorResponse = { code: "BAD_REQUEST", message: "Requisição inválida." };
 
 // Fixed messages: Fastify/Node error messages can echo parts of the request body.
-const NATIVE_CLIENT_ERRORS: Record<number, ErrorBody> = {
+const NATIVE_CLIENT_ERRORS: Record<number, ErrorResponse> = {
   413: { code: "PAYLOAD_TOO_LARGE", message: "Corpo da requisição grande demais." },
   415: { code: "UNSUPPORTED_MEDIA_TYPE", message: "Tipo de conteúdo não suportado." },
 };
 
-const INTERNAL_ERROR: ErrorBody = {
+// Fixed messages for DomainErrors with status >= 500: their text may carry internal details.
+const SERVER_ERROR_MESSAGES: Record<number, string> = {
+  503: "Serviço temporariamente indisponível.",
+};
+
+const INTERNAL_ERROR: ErrorResponse = {
   code: "INTERNAL_ERROR",
   message: "Erro interno do servidor. Tente novamente mais tarde.",
 };
@@ -26,7 +26,7 @@ function clientStatusOf(error: Error): number | undefined {
   return typeof status === "number" && status >= 400 && status < 500 ? status : undefined;
 }
 
-function validationBody(error: Error & { validation: { instancePath: string; keyword: string; message?: string }[] }): ErrorBody {
+function validationBody(error: Error & { validation: { instancePath: string; keyword: string; message?: string }[] }): ErrorResponse {
   const details = error.validation.map((issue) => ({
     path: issue.instancePath.replace(/^\//, "").replaceAll("/", "."),
     // zod's unrecognized_keys message echoes the received key names.
@@ -35,12 +35,26 @@ function validationBody(error: Error & { validation: { instancePath: string; key
   return { code: "VALIDATION_ERROR", message: "Dados inválidos.", details };
 }
 
+function replyDomainError(error: DomainError, request: FastifyRequest, reply: FastifyReply) {
+  if (error.statusCode < 500) {
+    return reply.status(error.statusCode).send({ code: error.code, message: error.message });
+  }
+  // Only name/code of the cause are logged: driver messages can contain connection details.
+  const cause = error.cause as { name?: unknown; code?: unknown } | undefined;
+  request.log.error(
+    { event: "domain_error", code: error.code, causeName: cause?.name, causeCode: cause?.code },
+    "domain error",
+  );
+  const message = SERVER_ERROR_MESSAGES[error.statusCode] ?? INTERNAL_ERROR.message;
+  return reply.status(error.statusCode).send({ code: error.code, message });
+}
+
 function handleError(error: Error, request: FastifyRequest, reply: FastifyReply) {
   if (hasZodFastifySchemaValidationErrors(error)) {
     return reply.status(400).send(validationBody(error));
   }
   if (error instanceof DomainError) {
-    return reply.status(error.statusCode).send({ code: error.code, message: error.message });
+    return replyDomainError(error, request, reply);
   }
   const status = clientStatusOf(error);
   if (status !== undefined) {
