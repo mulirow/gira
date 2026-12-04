@@ -26,6 +26,35 @@ services:
       timeout: 3s
       retries: 12
 
+  backend:
+    build:
+      context: .
+      target: backend
+    environment:
+      <<: *database-environment
+      NODE_ENV: "${GIRA_BACKEND_NODE_ENV:-development}"
+      HOST: 0.0.0.0
+      PORT: "3333"
+      LOG_LEVEL: "${GIRA_BACKEND_LOG_LEVEL:-info}"
+      BETTER_AUTH_URL: "${GIRA_BACKEND_URL:-http://localhost:3333}"
+      FRONTEND_URL: "${GIRA_FRONTEND_URL:-http://localhost:5173}"
+      BETTER_AUTH_SECRET: "${BETTER_AUTH_SECRET:?Defina BETTER_AUTH_SECRET no .env}"
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:?Defina GOOGLE_CLIENT_ID no .env}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:?Defina GOOGLE_CLIENT_SECRET no .env}"
+    ports:
+      - "127.0.0.1:${GIRA_BACKEND_PORT:-3333}:3333"
+    networks:
+      - default
+      - database
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3333/health/ready').then(response => process.exit(response.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   migrate:
     build:
       context: .
