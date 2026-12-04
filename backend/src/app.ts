@@ -3,17 +3,24 @@ import Fastify from "fastify";
 import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from "fastify-type-provider-zod";
 import type { Env } from "./config/env.js";
 import { createHealthController } from "./controllers/health-controller.js";
+import { createMeController } from "./controllers/me-controller.js";
+import { createAuth, type Auth } from "./lib/auth.js";
+import { registerAuth } from "./plugins/auth.js";
 import { buildLoggerOptions, genRequestId, serializeRequest } from "./lib/logger.js";
 import { handleFrameworkError, registerErrorHandler } from "./plugins/error-handler.js";
 import { registerOpenapi } from "./plugins/openapi.js";
 import { createHealthRepository } from "./repositories/health-repository.js";
 import type { PrismaClient } from "./repositories/prisma-client.js";
+import { createUserRepository } from "./repositories/user-repository.js";
 import { healthRoutes } from "./routes/health.js";
+import { meRoutes } from "./routes/me.js";
 
 const BODY_LIMIT_BYTES = 64 * 1024;
 
 export interface AppDeps {
   prisma: PrismaClient;
+  /** Test seam: a prepared better-auth instance. Defaults to createAuth(env, prisma). */
+  auth?: Auth;
   /** Test seam: where pino writes. Defaults to stdout. */
   logStream?: Writable;
 }
@@ -40,8 +47,18 @@ export function buildApp(env: Env, deps: AppDeps) {
 
   registerErrorHandler(app);
   registerOpenapi(app);
+  const auth =
+    deps.auth ??
+    createAuth(env, deps.prisma, {
+      debug: (obj, msg) => app.log.debug(obj, msg),
+      info: (obj, msg) => app.log.info(obj, msg),
+      warn: (obj, msg) => app.log.warn(obj, msg),
+      error: (obj, msg) => app.log.error(obj, msg),
+    });
+  registerAuth(app, auth, env);
 
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
+  typedApp.register(meRoutes, { controller: createMeController(createUserRepository(deps.prisma)) });
   typedApp.register(healthRoutes, { controller: createHealthController(createHealthRepository(deps.prisma)) });
   return typedApp;
 }

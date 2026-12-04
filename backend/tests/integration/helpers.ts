@@ -10,6 +10,11 @@ export const testEnv: Env = {
   PORT: 3333,
   LOG_LEVEL: "fatal",
   DATABASE_URL: "postgresql://postgres:postgres@127.0.0.1:5432/gira_test",
+  BETTER_AUTH_URL: "http://localhost:3333",
+  BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-1234",
+  GOOGLE_CLIENT_ID: "gira-test.apps.googleusercontent.com",
+  GOOGLE_CLIENT_SECRET: "gira-test-secret",
+  FRONTEND_URL: "http://localhost:5173",
 };
 
 interface TestAppOptions {

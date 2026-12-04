@@ -1,17 +1,12 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { hasZodFastifySchemaValidationErrors } from "fastify-type-provider-zod";
 import { DomainError } from "../lib/errors.js";
+import type { ErrorResponse } from "../schemas/common.js";
 
-interface ErrorBody {
-  code: string;
-  message: string;
-  details?: { path: string; message: string }[];
-}
-
-const GENERIC_CLIENT_ERROR: ErrorBody = { code: "BAD_REQUEST", message: "Requisição inválida." };
+const GENERIC_CLIENT_ERROR: ErrorResponse = { code: "BAD_REQUEST", message: "Requisição inválida." };
 
 // Fixed messages: Fastify/Node error messages can echo parts of the request body.
-const NATIVE_CLIENT_ERRORS: Record<number, ErrorBody> = {
+const NATIVE_CLIENT_ERRORS: Record<number, ErrorResponse> = {
   413: { code: "PAYLOAD_TOO_LARGE", message: "Corpo da requisição grande demais." },
   415: { code: "UNSUPPORTED_MEDIA_TYPE", message: "Tipo de conteúdo não suportado." },
 };
@@ -21,7 +16,7 @@ const SERVER_ERROR_MESSAGES: Record<number, string> = {
   503: "Serviço temporariamente indisponível.",
 };
 
-const INTERNAL_ERROR: ErrorBody = {
+const INTERNAL_ERROR: ErrorResponse = {
   code: "INTERNAL_ERROR",
   message: "Erro interno do servidor. Tente novamente mais tarde.",
 };
@@ -31,7 +26,7 @@ function clientStatusOf(error: Error): number | undefined {
   return typeof status === "number" && status >= 400 && status < 500 ? status : undefined;
 }
 
-function validationBody(error: Error & { validation: { instancePath: string; keyword: string; message?: string }[] }): ErrorBody {
+function validationBody(error: Error & { validation: { instancePath: string; keyword: string; message?: string }[] }): ErrorResponse {
   const details = error.validation.map((issue) => ({
     path: issue.instancePath.replace(/^\//, "").replaceAll("/", "."),
     // zod's unrecognized_keys message echoes the received key names.

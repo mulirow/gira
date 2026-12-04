@@ -1,6 +1,6 @@
 import swagger from "@fastify/swagger";
 import type { FastifyInstance } from "fastify";
-import { jsonSchemaTransform } from "fastify-type-provider-zod";
+import { jsonSchemaTransform, jsonSchemaTransformObject } from "fastify-type-provider-zod";
 
 export function registerOpenapi(app: FastifyInstance): void {
   app.register(swagger, {
@@ -9,6 +9,8 @@ export function registerOpenapi(app: FastifyInstance): void {
       info: { title: "Gira API", version: "0.1.0" },
     },
     transform: jsonSchemaTransform,
+    // Turns schemas registered with .meta({ id }) into components.schemas + $ref.
+    transformObject: jsonSchemaTransformObject,
   });
 
   app.get("/openapi.json", { schema: { hide: true } }, async () => app.swagger());
