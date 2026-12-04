@@ -11,6 +11,10 @@ export interface UserProfile {
 
 export function createUserRepository(prisma: PrismaClient) {
   return {
+    async exists(userId: string): Promise<boolean> {
+      return (await prisma.user.count({ where: { id: userId } })) > 0;
+    },
+
     async findProfile(userId: string): Promise<UserProfile | null> {
       const user = await prisma.user.findUnique({
         where: { id: userId },

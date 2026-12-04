@@ -2,6 +2,7 @@ import type { Writable } from "node:stream";
 import Fastify from "fastify";
 import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from "fastify-type-provider-zod";
 import type { Env } from "./config/env.js";
+import { createAdminCoordinationsController } from "./controllers/admin-coordinations-controller.js";
 import { createHealthController } from "./controllers/health-controller.js";
 import { createMeController } from "./controllers/me-controller.js";
 import { createAuth, type Auth } from "./lib/auth.js";
@@ -9,9 +10,11 @@ import { registerAuth } from "./plugins/auth.js";
 import { buildLoggerOptions, genRequestId, serializeRequest } from "./lib/logger.js";
 import { handleFrameworkError, registerErrorHandler } from "./plugins/error-handler.js";
 import { registerOpenapi } from "./plugins/openapi.js";
+import { createCoordinationRepository } from "./repositories/coordination-repository.js";
 import { createHealthRepository } from "./repositories/health-repository.js";
 import type { PrismaClient } from "./repositories/prisma-client.js";
 import { createUserRepository } from "./repositories/user-repository.js";
+import { adminCoordinationsRoutes } from "./routes/admin-coordinations.js";
 import { healthRoutes } from "./routes/health.js";
 import { meRoutes } from "./routes/me.js";
 
@@ -58,7 +61,15 @@ export function buildApp(env: Env, deps: AppDeps) {
   registerAuth(app, auth, env);
 
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
-  typedApp.register(meRoutes, { controller: createMeController(createUserRepository(deps.prisma)) });
+  const userRepository = createUserRepository(deps.prisma);
+  typedApp.register(meRoutes, { controller: createMeController(userRepository) });
+  typedApp.register(adminCoordinationsRoutes, {
+    controller: createAdminCoordinationsController({
+      coordinations: createCoordinationRepository(deps.prisma),
+      users: userRepository,
+      now: () => new Date(),
+    }),
+  });
   typedApp.register(healthRoutes, { controller: createHealthController(createHealthRepository(deps.prisma)) });
   return typedApp;
 }
