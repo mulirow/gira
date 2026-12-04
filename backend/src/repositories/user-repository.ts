@@ -1,16 +1,12 @@
+import type { UserProfile, UserStore } from "../domain/user.js";
 import type { PrismaClient } from "./prisma-client.js";
 
-export interface UserProfile {
-  id: string;
-  name: string;
-  email: string;
-  image: string | null;
-  isAdmin: boolean;
-  managedCoordinationIds: string[];
-}
-
-export function createUserRepository(prisma: PrismaClient) {
+export function createUserRepository(prisma: PrismaClient): UserStore {
   return {
+    async exists(userId: string): Promise<boolean> {
+      return (await prisma.user.count({ where: { id: userId } })) > 0;
+    },
+
     async findProfile(userId: string): Promise<UserProfile | null> {
       const user = await prisma.user.findUnique({
         where: { id: userId },
@@ -30,5 +26,3 @@ export function createUserRepository(prisma: PrismaClient) {
     },
   };
 }
-
-export type UserRepository = ReturnType<typeof createUserRepository>;

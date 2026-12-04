@@ -1,13 +1,8 @@
 import type { FastifyRequest } from "fastify";
 import { requireActor } from "../plugins/auth.js";
-import type { UserProfile } from "../repositories/user-repository.js";
-import { getMe } from "../services/me-service.js";
+import { getMe, type MeDeps } from "../services/me-service.js";
 
-interface MeControllerDeps {
-  findProfile(userId: string): Promise<UserProfile | null>;
-}
-
-export function createMeController(deps: MeControllerDeps) {
+export function createMeController(deps: MeDeps) {
   return {
     me(request: FastifyRequest) {
       return getMe(deps, requireActor(request));

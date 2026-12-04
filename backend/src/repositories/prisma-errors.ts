@@ -45,3 +45,7 @@ export function isBookingOverlapViolation(error: unknown): boolean {
   // Match only the quoted name: the surrounding words follow lc_messages (e.g. "restrição" in pt_BR).
   return constraint === BOOKING_NO_OVERLAP || message?.includes(`"${BOOKING_NO_OVERLAP}"`) === true;
 }
+
+export function isRecordNotFound(error: unknown): boolean {
+  return errorCode(error) === "P2025";
+}

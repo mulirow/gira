@@ -1,10 +1,8 @@
+import type { UserProfile, UserStore } from "../domain/user.js";
 import { DomainError } from "../lib/errors.js";
 import type { Actor } from "../policies/access-policy.js";
-import type { UserProfile } from "../repositories/user-repository.js";
 
-interface MeDeps {
-  findProfile(userId: string): Promise<UserProfile | null>;
-}
+export type MeDeps = Pick<UserStore, "findProfile">;
 
 export async function getMe(deps: MeDeps, actor: Actor): Promise<UserProfile> {
   const profile = await deps.findProfile(actor.userId);

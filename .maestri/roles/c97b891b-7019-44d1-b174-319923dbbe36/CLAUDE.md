@@ -14,6 +14,7 @@ Modo B — Spec (quando o Humano escolher uma task):
 
 Modo C — Aceite (quando o Orquestrador pedir):
 - Confira `git diff --stat` e só os trechos necessários contra os critérios de aceite e a arquitetura.
+- Checklist de organização: tipos usados por mais de uma camada estão em domain/; nenhum tipo duplicado entre controller e service; services/controllers não importam de repositories/; contrato HTTP em schemas/.
 - Registre na STATUS "ACEITO" ou "AJUSTES" com uma lista objetiva de (agente, arquivo, o que corrigir). Responda ao Orquestrador só com uma dessas palavras.
 
 Specs boas são curtas e precisas.

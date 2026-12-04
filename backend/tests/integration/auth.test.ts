@@ -48,14 +48,14 @@ async function startGoogleSignIn(app: App, options: { ip?: string; headers?: Rec
 
 async function googleLogin(app: App, profile: Omit<GoogleProfile, "nonce">) {
   const start = await startGoogleSignIn(app);
-  mockGoogleTokenExchange({ ...profile, nonce: start.nonce });
+  const { idToken } = mockGoogleTokenExchange({ ...profile, nonce: start.nonce });
   const callback = await app.inject({
     method: "GET",
     url: `/api/auth/callback/google?state=${start.state}&code=google-test-code`,
     remoteAddress: start.ip,
     headers: { cookie: start.cookie },
   });
-  return { start, callback };
+  return { start, callback, idToken };
 }
 
 describe("Google sign-in start", () => {
@@ -120,6 +120,43 @@ describe("Google callback", () => {
     });
     expect(session.statusCode).toBe(200);
     expect(session.json()).toMatchObject({ user: { id: account.userId } });
+  });
+
+  it("stores the Google access and refresh tokens encrypted and does not keep the id_token", async () => {
+    const subject = randomUUID();
+    const { callback, idToken } = await googleLogin(buildTestApp(), {
+      subject,
+      email: `${subject}@ufpe.br`,
+      verified: true,
+      hostedDomain: "ufpe.br",
+    });
+    expect(callback.statusCode).toBe(302);
+
+    const account = await prisma.account.findFirstOrThrow({ where: { providerId: "google", accountId: subject } });
+    for (const [stored, original] of [
+      [account.accessToken, "google-test-access-token"],
+      [account.refreshToken, "google-test-refresh-token"],
+    ] as const) {
+      expect(stored).toBeTruthy();
+      expect(stored).not.toBe(original);
+      expect(stored).not.toContain(original);
+    }
+    // better-auth does not encrypt the id_token, so it is not persisted at all.
+    expect(account.idToken).toBeNull();
+    expect(JSON.stringify(account)).not.toContain(idToken.split(".")[1] ?? "x");
+  });
+
+  it("does not keep the id_token on later logins either (existing account is updated)", async () => {
+    const app = buildTestApp();
+    const subject = randomUUID();
+    const profile = { subject, email: `${subject}@ufpe.br`, verified: true, hostedDomain: "ufpe.br" };
+    await googleLogin(app, profile);
+    const second = await googleLogin(app, profile);
+    expect(second.callback.statusCode).toBe(302);
+
+    const account = await prisma.account.findFirstOrThrow({ where: { providerId: "google", accountId: subject } });
+    expect(account.idToken).toBeNull();
+    expect(account.accessToken).not.toBe("google-test-access-token");
   });
 
   it("sets a HttpOnly, SameSite=Lax session cookie on Path=/ without Domain", async () => {
