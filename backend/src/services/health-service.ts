@@ -2,7 +2,7 @@ import { DomainError } from "../lib/errors.js";
 
 const READINESS_TIMEOUT_MS = 2000;
 
-interface ReadinessDeps {
+export interface ReadinessDeps {
   pingDatabase(): Promise<void>;
 }
 

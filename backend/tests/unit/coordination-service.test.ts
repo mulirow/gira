@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { CoordinationRepository, CoordinationView } from "../../src/repositories/coordination-repository.js";
+import type { CoordinationStore, CoordinationView } from "../../src/domain/coordination.js";
 import * as service from "../../src/services/coordination-service.js";
 
 const admin = { userId: "admin-1", isAdmin: true };
@@ -9,7 +9,7 @@ const now = new Date("2030-01-01T12:00:00Z");
 const view: CoordinationView = { id: "c1", name: "Design", isActive: true, resourceCount: 0, managers: [] };
 const archivedView = { ...view, isActive: false };
 
-function fakeDeps(overrides: Partial<CoordinationRepository> = {}, userExists = true) {
+function fakeDeps(overrides: Partial<CoordinationStore> = {}, userExists = true) {
   const coordinations = {
     list: vi.fn(async () => [view]),
     findById: vi.fn(async () => view),
@@ -22,7 +22,7 @@ function fakeDeps(overrides: Partial<CoordinationRepository> = {}, userExists = 
     revokeManager: vi.fn(async () => undefined),
     searchManagerCandidates: vi.fn(async () => []),
     ...overrides,
-  } as unknown as CoordinationRepository;
+  } as unknown as CoordinationStore;
   const users = { exists: vi.fn(async () => userExists) };
   return { coordinations, users, now: () => now };
 }
@@ -32,7 +32,7 @@ function explodingDeps() {
   const boom = () => {
     throw new Error("repository must not be called");
   };
-  const coordinations = new Proxy({}, { get: () => boom }) as unknown as CoordinationRepository;
+  const coordinations = new Proxy({}, { get: () => boom }) as unknown as CoordinationStore;
   return { coordinations, users: { exists: boom }, now: () => now };
 }
 

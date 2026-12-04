@@ -1,10 +1,6 @@
-import { checkReadiness } from "../services/health-service.js";
+import { checkReadiness, type ReadinessDeps } from "../services/health-service.js";
 
-interface HealthControllerDeps {
-  pingDatabase(): Promise<void>;
-}
-
-export function createHealthController(deps: HealthControllerDeps) {
+export function createHealthController(deps: ReadinessDeps) {
   return {
     async ready() {
       await checkReadiness(deps);

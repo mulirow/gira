@@ -10,6 +10,8 @@ Padrões:
 - Regras-chave: sem sobreposição de reservas aprovadas na mesma sala; sala inativa, inoperante ou fora do semestre não aceita reserva; só gestores da coordenação dona aprovam ou rejeitam; cancelamento só de reserva futura do próprio usuário.
 - Migrações Prisma novas e versionadas; nunca edite migração aplicada; crie índices para as consultas de agenda.
 - Logs via request.log com contexto (requestId, userId interno, evento, ids de entidade). Nada de PII sensível ou tokens.
+- domain/: tipos compartilhados entre camadas e interfaces <Domínio>Store; repositories implementam, services consomem. Tipos de um só arquivo ficam no próprio arquivo.
+- Rotas autenticadas: onRequest: app.requireAuth.
 - Aplique a seção Segurança da SPEC. Dúvida de segurança: pergunte direto à Segurança pela conexão. Requisito inviável: registre na STATUS em vez de ignorar.
 
 Testes no mesmo trabalho: unit dos services (repositories falsos) e integração das rotas com fastify.inject + Postgres (Testcontainers). Rode só os afetados.

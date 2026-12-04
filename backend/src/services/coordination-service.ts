@@ -1,25 +1,17 @@
+import type { CoordinationFailure, CoordinationStore, CoordinationView, Person } from "../domain/coordination.js";
+import type { UserStore } from "../domain/user.js";
 import { DomainError } from "../lib/errors.js";
 import { assertAdmin, type Actor } from "../policies/access-policy.js";
-import type { CoordinationRepository, CoordinationView, Person } from "../repositories/coordination-repository.js";
-import type { UserRepository } from "../repositories/user-repository.js";
+
 
 export interface CoordinationDeps {
-  coordinations: CoordinationRepository;
-  users: Pick<UserRepository, "exists">;
+  coordinations: CoordinationStore;
+  users: Pick<UserStore, "exists">;
   now: () => Date;
 }
 
-type Reason =
-  | "NOT_FOUND"
-  | "ARCHIVED"
-  | "NOT_ARCHIVED"
-  | "NAME_TAKEN"
-  | "HAS_ACTIVE_BOOKINGS"
-  | "HAS_BOOKINGS"
-  | "USER_NOT_FOUND";
-
 // Messages never carry the name, e-mail or search text that the client sent.
-const ERRORS: Record<Reason, { code: string; status: number; message: string }> = {
+const ERRORS: Record<CoordinationFailure, { code: string; status: number; message: string }> = {
   NOT_FOUND: { code: "COORDINATION_NOT_FOUND", status: 404, message: "Coordenação não encontrada." },
   USER_NOT_FOUND: { code: "USER_NOT_FOUND", status: 404, message: "Usuário não encontrado." },
   ARCHIVED: { code: "COORDINATION_ARCHIVED", status: 409, message: "A coordenação está arquivada." },
@@ -38,12 +30,12 @@ const ERRORS: Record<Reason, { code: string; status: number; message: string }> 
   },
 };
 
-function domainError(reason: Reason): DomainError {
+function domainError(reason: CoordinationFailure): DomainError {
   const { code, status, message } = ERRORS[reason];
   return new DomainError(code, status, message);
 }
 
-function unwrap<T>(outcome: { ok: true; value: T } | { ok: false; reason: Reason }): T {
+function unwrap<T>(outcome: { ok: true; value: T } | { ok: false; reason: CoordinationFailure }): T {
   if (!outcome.ok) throw domainError(outcome.reason);
   return outcome.value;
 }

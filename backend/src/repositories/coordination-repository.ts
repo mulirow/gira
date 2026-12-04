@@ -1,26 +1,8 @@
 import type { Prisma } from "../generated/prisma/client.js";
+import type { CoordinationStore, CoordinationView, Person } from "../domain/coordination.js";
+import { fail, ok, type Outcome } from "../domain/outcome.js";
 import { isForeignKeyViolation, isRecordNotFound, isUniqueViolation } from "./prisma-errors.js";
 import type { PrismaClient } from "./prisma-client.js";
-
-export interface Person {
-  id: string;
-  name: string;
-  email: string;
-}
-
-export interface CoordinationView {
-  id: string;
-  name: string;
-  isActive: boolean;
-  resourceCount: number;
-  managers: Person[];
-}
-
-// Expected outcomes are values, not exceptions: the service turns the reasons into DomainErrors.
-export type Outcome<T, Reason extends string> = { ok: true; value: T } | { ok: false; reason: Reason };
-
-const ok = <T>(value: T) => ({ ok: true, value }) as const;
-const fail = <Reason extends string>(reason: Reason) => ({ ok: false, reason }) as const;
 
 const TRANSACTION_OPTIONS = { timeout: 5000, maxWait: 2000 };
 const MAX_CANDIDATES = 10;
@@ -69,7 +51,7 @@ function escapeLike(text: string): string {
   return text.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
-export function createCoordinationRepository(prisma: PrismaClient) {
+export function createCoordinationRepository(prisma: PrismaClient): CoordinationStore {
   return {
     async list(): Promise<CoordinationView[]> {
       const rows = await prisma.coordination.findMany({
@@ -204,5 +186,3 @@ export function createCoordinationRepository(prisma: PrismaClient) {
     },
   };
 }
-
-export type CoordinationRepository = ReturnType<typeof createCoordinationRepository>;
