@@ -23,8 +23,14 @@ export default defineConfig([
           })),
           patterns: [
             {
-              group: ["zod/*", "fastify-*", "@fastify/*", "@prisma/*", "better-auth*", "**/schemas/**", "**/generated/**"],
-              message: "Services and policies must not import the HTTP contract, Fastify, Prisma or better-auth.",
+              group: ["zod/*", "fastify-*", "@fastify/*", "pg/*", "@prisma/*", "better-auth*", "**/schemas/**", "**/generated/**"],
+              message: "Services and policies must not import the HTTP contract, Fastify, Prisma, pg or better-auth.",
+            },
+            {
+              // Creating a client is the job of repositories/ and server.ts; the type may be named.
+              group: ["**/repositories/prisma-client*"],
+              allowTypeImports: true,
+              message: "Services and policies must not import the Prisma client factory (only its type).",
             },
           ],
         },
