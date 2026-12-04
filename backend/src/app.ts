@@ -28,8 +28,12 @@ export interface AppDeps {
   logStream?: Writable;
 }
 
+const MAX_PARAM_LENGTH = 128;
+
 export function buildApp(env: Env, deps: AppDeps) {
   const app = Fastify({
+    // Same as the idSchema maximum: a longer path param is a plain validation error, not a router 404.
+    maxParamLength: MAX_PARAM_LENGTH,
     logger: {
       ...buildLoggerOptions(env),
       serializers: { req: serializeRequest },

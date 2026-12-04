@@ -6,7 +6,7 @@ import { meResponseSchema } from "../schemas/me.js";
 export const meRoutes: FastifyPluginAsyncZod<{ controller: MeController }> = async (app, { controller }) => {
   app.get(
     "/api/me",
-    { preHandler: app.requireAuth, schema: { response: { 200: meResponseSchema, 401: errorResponseSchema } } },
+    { onRequest: app.requireAuth, schema: { response: { 200: meResponseSchema, 401: errorResponseSchema } } },
     (request) => controller.me(request),
   );
 };

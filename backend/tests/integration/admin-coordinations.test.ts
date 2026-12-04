@@ -84,6 +84,22 @@ describe("autorização", () => {
   });
 });
 
+describe("tamanho dos ids nos parâmetros", () => {
+  it("128 caracteres válidos chegam ao service (404 do domínio); 129 ou fora do charset dão 400", async () => {
+    const { call } = await adminClient();
+
+    const valid = await call("PATCH", `${base}/${"a".repeat(128)}`, { name: "Novo nome" });
+    expect(valid.statusCode).toBe(404);
+    expect(valid.json().code).toBe("COORDINATION_NOT_FOUND");
+
+    for (const id of ["a".repeat(129), `${"a".repeat(127)}.`, "abc.def", "abc%00", "abc%2F"]) {
+      const res = await call("PATCH", `${base}/${id}`, { name: "Novo nome" });
+      expect(res.statusCode, id).toBe(400);
+      expect(["VALIDATION_ERROR", "BAD_REQUEST"]).toContain(res.json().code);
+    }
+  });
+});
+
 describe("cadastro e listagem", () => {
   it("cadastra com nome normalizado e recusa nomes inválidos ou repetidos", async () => {
     const existing = await createCoordination(prisma);

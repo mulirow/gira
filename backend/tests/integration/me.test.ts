@@ -81,6 +81,23 @@ describe("GET /api/me", () => {
     expect(res.statusCode).toBe(401);
   });
 
+  it("answers 401 before any validation, even with a junk query string and an invalid cookie", async () => {
+    const res = await buildTestApp().inject({
+      method: "GET",
+      url: "/api/me?x=%00&y[]=1",
+      headers: { cookie: "better-auth.session_token=lixo.lixo" },
+    });
+
+    expect(res.statusCode).toBe(401);
+    expect(res.json()).toMatchObject({ code: "UNAUTHENTICATED" });
+  });
+
+  it("never answers 500 for a very long path under the /api/auth wildcard", async () => {
+    const res = await buildTestApp().inject({ method: "GET", url: `/api/auth/${"a".repeat(300)}/${"b".repeat(300)}` });
+
+    expect([400, 404]).toContain(res.statusCode);
+  });
+
   it("answers 401 right after the session is revoked in the database", async () => {
     const user = await createUser(prisma);
     const session = await login(user.id);
