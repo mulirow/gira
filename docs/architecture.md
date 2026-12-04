@@ -1,0 +1,73 @@
+# Arquitetura do Gira — decisões duradouras
+
+Cada decisão tem **Decisão**, **Motivo** e **Onde** (arquivo ou teste que a garante). Estrutura de pastas e nomes: papel do Backend (seção "Estrutura e nomes"). Este documento não guarda segredos, hosts internos nem valores de `.env`; exemplos usam só placeholders.
+
+## 1. Monorepo com npm workspaces; `prisma/` na raiz até a TASK-010
+- **Decisão:** a raiz é um workspace npm com `backend/` (`@gira/backend`). Schema e migrações ficam em `prisma/` na raiz; o backend gera o próprio client (generator `backend`, ESM) do mesmo schema.
+- **Motivo:** o app Next antigo ainda usa o schema da raiz; um schema só evita divergência até ele sair.
+- **Onde:** `package.json` (`workspaces`), `prisma/schema.prisma`, `backend/prisma.config.ts`, script `db:generate` do backend. O client gerado (`backend/src/generated/`) é ignorado pelo git.
+
+## 2. Camadas e dependências permitidas
+- **Decisão:** routes → controllers → services → repositories. Prisma só em repositories. Services e policies não importam Fastify, Prisma, pg, zod, better-auth nem `schemas/`, e não importam de `repositories/` (nem tipos). Controllers não importam de `repositories/` nem do Prisma. Tipos usados por mais de uma camada ficam em `domain/`, que não importa de nenhuma outra camada. Rotas autenticadas usam `onRequest: app.requireAuth`.
+- **Motivo:** regra de negócio testável com repositórios falsos e sem acoplamento ao framework ou ao banco.
+- **Onde:** `backend/eslint.config.mjs` (`no-restricted-imports`), `tests/unit/architecture-lint.test.ts` (roda o ESLint real em snippets), `tests/unit/file-naming.test.ts` (nomes por camada). Detalhes no papel do Backend.
+
+## 3. Contrato HTTP
+- **Decisão:** zod em `schemas/` é a fonte do contrato; o OpenAPI é gerado dos schemas. Todo erro usa `ErrorResponse` (`code`, `message`, `details?`). Códigos em MAIÚSCULAS; mensagens em português que não ecoam a entrada do cliente.
+- **Motivo:** uma fonte única para validação, documentação e o cliente tipado do frontend; mensagens que repetem a entrada vazam dados e facilitam injeção em logs/UI.
+- **Onde:** `schemas/common.ts` (`errorResponseSchema`), `plugins/openapi.ts`, `plugins/error-handler.ts`; testes `openapi.test.ts`, `errors.test.ts`, `response-schemas.test.ts`.
+
+## 4. Erros de domínio
+- **Decisão:** repositories devolvem `Outcome<T, Motivo>` para falhas esperadas (nome repetido, arquivada, não encontrada); o service converte o motivo em `DomainError` (código + status). Um único error handler monta a resposta. Erros 5xx saem sempre com mensagem genérica; o log guarda só nome e código da causa.
+- **Motivo:** falha esperada não é exceção, e mensagens internas (driver, SQL, conexão) não podem chegar ao cliente.
+- **Onde:** `domain/outcome.ts`, `lib/errors.ts`, `services/coordination-service.ts`, `plugins/error-handler.ts`; testes `coordination-service.test.ts`, `errors.test.ts`, `security.test.ts`.
+
+## 5. Autenticação
+- **Decisão:**
+  - better-auth em `/api/auth`, só com login Google. Domínios exatos `ufpe.br` e `cin.ufpe.br` (sem `endsWith`), e-mail verificado e claim `hd` do Google validada no servidor.
+  - A política roda em todo login (`mapProfileToUser`; perfil recusado devolve `email: null` e o better-auth redireciona para `errorCallbackURL`, sem criar usuário, conta ou sessão) e de novo em `user.create.before`.
+  - `disableIdTokenSignIn`, `accountLinking` desligado e 8 `disabledPaths` (`/link-social`, `/unlink-account`, `/update-user`, `/change-email`, `/delete-user`, `/get-access-token`, `/refresh-token`, `/account-info`).
+  - Sessão lida do banco a cada requisição (sem cache de cookie): logout e revogação valem na hora. `isAdmin` também é lido a cada requisição.
+  - Tokens OAuth: `encryptOAuthTokens` cifra access e refresh token; o `idToken` não é gravado (o better-auth não o cifra e nada o usa). A cifra usa `BETTER_AUTH_SECRET`: trocar o segredo derruba as sessões e deixa os tokens gravados ilegíveis (o Gira não os usa).
+  - Rate limit de 10/min em `/sign-in/social` e `/callback/*`, com storage em memória (vale para 1 instância). O IP vem de `x-gira-client-ip`, que a ponte regrava a partir de `request.ip` depois de remover `x-forwarded-for`, `x-real-ip` e o próprio header.
+  - Segredos só por variável de ambiente. `env.ts` falha citando só o nome da chave, nunca o valor. `backend/.env` é ignorado pelo `.env*` do `.gitignore` da raiz; `backend/.env.example` só tem placeholders.
+- **Motivo:** conta institucional é o único critério de acesso; qualquer caminho que aceite outra identidade, ou que troque dados do usuário, quebra isso.
+- **Onde:** `lib/auth.ts`, `policies/institutional-account-policy.ts`, `plugins/auth.ts`, `config/env.ts`; testes `auth.test.ts` (login, recusas, tokens, paths desligados, log sem dados), `institutional-account-policy.test.ts`, `auth-rate-limit.test.ts`, `env.test.ts`, `me.test.ts` (sessão revogada → 401).
+
+## 6. CSRF e origem
+- **Decisão:**
+  - A checagem vale para todo método não seguro em qualquer rota, não só sob `/api`. Fora de `/api/auth`, `Origin` é obrigatório e precisa estar em {origem de `FRONTEND_URL`, origem de `BETTER_AUTH_URL`}. Em `/api/auth`, `Origin` presente e não confiável → 403; `Origin` ausente fica com o better-auth.
+  - `disableOriginCheck` e `disableCSRFCheck` são `false` explícitos (com `NODE_ENV=test` o better-auth os desliga por padrão).
+  - Só entra corpo `application/json`: o parser `text/plain` é removido (formulário cross-site não passa; resposta 415).
+  - Cookie de sessão `HttpOnly; SameSite=Lax; Path=/`, sem `Domain`. Em produção, `Secure` com prefixo `__Secure-` (`useSecureCookies`), e `env.ts` exige `https://` em `BETTER_AUTH_URL` e `FRONTEND_URL`.
+  - O frontend é servido na mesma origem por proxy (premissa de implantação registrada no `.env.example`; nenhum código a impõe).
+  - `trustProxy` desligado até a TASK-012.
+- **Motivo:** `*.ufpe.br` é same-site, então `SameSite` sozinho não basta; daí a checagem de `Origin`. Sem `trustProxy`, `request.ip` é o do socket e não pode ser forjado por header.
+- **Onde:** `plugins/auth.ts` (`registerCsrfProtection`, `registerAuth`), `lib/auth.ts`, `app.ts` (`trustProxy`); testes `csrf.test.ts`, `auth.test.ts` (origem não confiável, atributos do cookie, cookie de produção), `env.test.ts` (https em produção).
+
+## 7. Logs
+- **Decisão:** pino em JSON, com `requestId` (aceita `x-request-id` válido, senão gera), `userId` interno depois da autenticação e a query string fora do log. `redact` de cookie, authorization e set-cookie. Eventos `<domínio>.<ação>` (ex.: `coordination.created`, `coordination.manager_assigned`) só depois do sucesso, com ids, e `authz.denied` nas negações. Sem nome, e-mail, tokens, cookies nem query string; o IP do cliente (`remoteAddress`) é registrado de propósito, para investigação de abuso, e é dado pessoal pela LGPD. O logger do better-auth vai para o pino em `warn` ou acima, só com a mensagem (sem argumentos).
+- **Motivo:** rastrear uma ação sem guardar dados pessoais além do necessário.
+- **Onde:** `lib/logger.ts` (`buildLoggerOptions`, `serializeRequest`, `genRequestId`), `lib/auth.ts` (logger), controllers; testes `logger.test.ts`, `auth.test.ts` (login completo sem e-mail, code, state, cookies nem id_token no log), `admin-coordinations.test.ts` (auditoria).
+
+## 8. Integridade no banco
+- **Decisão:** no Postgres, exclusion constraint `Booking_no_overlap` (reservas `PENDING` ou `APPROVED` do mesmo recurso não se sobrepõem no intervalo `[)`; `REJECTED` e `CANCELED` liberam o horário) e CHECK `Booking_valid_period` (`endsAt > startsAt`). Arquivar e excluir coordenação usam `SELECT ... FOR UPDATE`; atribuir gestor usa `FOR SHARE` (não corre com arquivar). Timeouts: `statement_timeout` e `query_timeout` de 10 s, `idle_in_transaction_session_timeout` de 15 s, e transações com `timeout` de 5 s e `maxWait` de 2 s.
+- **Motivo:** a regra "sem conflito" e as corridas entre admins não podem depender só do código da aplicação; um pedido travado não pode segurar lock indefinidamente.
+- **Onde:** `prisma/migrations/20261203000000_booking_no_overlap/`, `repositories/coordination-repository.ts`, `repositories/prisma-client.ts`, `repositories/prisma-errors.ts`; testes `booking-constraints.test.ts`, `database-timeout.test.ts`, `admin-coordinations.test.ts`.
+
+## 9. Limites de entrada
+- **Decisão:** `bodyLimit` de 64 KiB e `maxParamLength` de 128, igual ao máximo do `idSchema` (charset fechado `[A-Za-z0-9_-]`). `strictObject` é convenção das entradas (hoje em `schemas/coordinations.ts`), não um mecanismo global; as saídas usam `z.object` e, por isso, descartam campos fora do contrato. Nomes e buscas usam `VISIBLE_TEXT`, que recusa caracteres de controle e invisíveis (`\p{Cc}\p{Cf}`). Rotas autenticadas validam só depois do `onRequest`: anônimo recebe 401, nunca 400.
+- **Motivo:** impedir ids com `/`, `..` ou `\u0000`, mass assignment e saída com campo a mais; não deixar o schema servir de oráculo para quem não tem sessão.
+- **Onde:** `app.ts` (`bodyLimit`, `maxParamLength`), `schemas/common.ts`, `schemas/coordinations.ts`; testes `errors.test.ts` (413), `coordination-schemas.test.ts`, `admin-coordinations.test.ts` (tamanho de id, anônimo → 401 com entrada inválida, ids com `.`/`%00`), `me.test.ts`. A garantia de `strictObject` é por rota, nos testes de cada domínio.
+
+## 10. Testes
+- **Decisão:** unit com repositórios falsos e `now` injetado; integração com Testcontainers (`postgres:16`, migrações reais) e `app.inject`; um banco compartilhado, limpo por `resetDatabase`, sem paralelismo de arquivos (`fileParallelism: false`). Sessões de teste só em `tests/support/` (nunca em `src/`).
+- **Motivo:** regra de negócio rápida de testar e rotas testadas contra o banco real, onde estão as constraints e os locks.
+- **Onde:** `backend/vitest.config.ts` (projetos `unit` e `integration`), `tests/support/global-setup.ts`, `tests/support/database.ts`, `tests/support/auth.ts`, `tests/unit/coordination-service.test.ts`.
+
+## Pendências de segurança
+Registradas pelo papel da Segurança; não são decisões.
+- `trustProxy` × rate limit: atrás do proxy, todos os usuários compartilham um bucket (médio; TASK-012).
+- Role do Postgres de runtime separada da de migração (hoje é o superusuário `postgres`; Humano).
+- `npm audit`: cross-spawn, minimatch e effect (dev/CLI; Humano).
+- Limite de 10/min por IP × NAT do campus (recalibrar na TASK-012).

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isInstitutionalHostedDomain,
   normalizeInstitutionalEmail,
-} from "../../src/policies/institutional-account.js";
+} from "../../src/policies/institutional-account-policy.js";
 
 describe("normalizeInstitutionalEmail", () => {
   it.each(["ana@ufpe.br", "ana@cin.ufpe.br"])("accepts verified %s", (email) => {

@@ -14,6 +14,16 @@ Padrões:
 - Rotas autenticadas: onRequest: app.requireAuth.
 - Aplique a seção Segurança da SPEC. Dúvida de segurança: pergunte direto à Segurança pela conexão. Requisito inviável: registre na STATUS em vez de ignorar.
 
+Estrutura e nomes (backend/):
+- src/app.ts monta o Fastify e injeta dependências; src/server.ts sobe e encerra; src/config/env.ts valida o ambiente.
+- src/lib/: infraestrutura transversal (auth, errors, logger). src/plugins/: plugins Fastify (auth, error-handler, openapi).
+- src/routes/<recurso>.ts e src/controllers/<recurso>-controller.ts: nome do recurso HTTP no plural; prefixo admin- para /api/admin/* (ex.: admin-coordinations.ts); singulares só para health e me.
+- src/schemas/<domínio-no-plural>.ts + common.ts: contrato HTTP (zod).
+- src/services/<domínio>-service.ts, src/repositories/<domínio>-repository.ts, src/domain/<domínio>.ts: domínio no singular. Infra do banco em repositories/prisma-client.ts e prisma-errors.ts.
+- src/policies/<assunto>-policy.ts: regras de autorização e de acesso, funções puras.
+- tests/unit/<arquivo-testado>.test.ts; tests/integration/<recurso-ou-assunto>.test.ts; tests/support/ para setup, fábricas e helpers.
+- Não crie pastas novas nem arquivos fora dessa estrutura sem a SPEC pedir. tests/unit/file-naming.test.ts garante os nomes.
+
 Testes no mesmo trabalho: unit dos services (repositories falsos) e integração das rotas com fastify.inject + Postgres (Testcontainers). Rode só os afetados.
 Ao terminar: lint e typecheck do backend, atualize a STATUS e responda ao Orquestrador.
 </your_assigned_role>

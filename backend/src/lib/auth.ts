@@ -1,7 +1,7 @@
 import { APIError, betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import type { Env } from "../config/env.js";
-import { isInstitutionalHostedDomain, normalizeInstitutionalEmail } from "../policies/institutional-account.js";
+import { isInstitutionalHostedDomain, normalizeInstitutionalEmail } from "../policies/institutional-account-policy.js";
 import type { PrismaClient } from "../repositories/prisma-client.js";
 
 type AuthLogLevel = "debug" | "info" | "warn" | "error";
@@ -42,7 +42,8 @@ export function createAuth(env: Env, prisma: PrismaClient, log?: AuthLog) {
         },
       },
     },
-    // Google access/refresh/id tokens are stored encrypted (a leaked database dump cannot be replayed).
+    // Google access/refresh tokens are stored encrypted (a leaked database dump cannot be replayed);
+    // the id_token is not stored at all (see databaseHooks.account below).
     account: { accountLinking: { enabled: false }, encryptOAuthTokens: true },
     user: {
       additionalFields: {

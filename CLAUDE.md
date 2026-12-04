@@ -14,7 +14,10 @@ Produto: agenda por sala + montagem das salas disponíveis por semestre para as 
 - e2e/: Playwright. infra/observability/: Loki, Grafana Alloy, Prometheus, Grafana.
 
 ## Arquitetura
-- backend: routes → controllers → services → repositories. Prisma só em repositories. Services sem Fastify/Prisma, dependências injetadas por parâmetro. Autorização em policies/, chamada pelo service. Contratos HTTP em `schemas/` (zod: `common.ts` + um arquivo por domínio), usados pelas routes; services e policies não importam zod, Fastify, Prisma nem `schemas/`. Tipos usados por mais de uma camada em `domain/` (entidades e interfaces `<Domínio>Store`); services e controllers não importam de `repositories/`; rotas autenticadas usam `onRequest: app.requireAuth`.
+- backend: routes → controllers → services → repositories. Estrutura e nomes no papel do Backend; decisões em docs/architecture.md.
+  - Prisma só em repositories. Services e policies não importam Fastify, Prisma, zod nem schemas/; dependências injetadas por parâmetro.
+  - Contrato HTTP em schemas/ (zod); tipos usados por mais de uma camada em domain/ (entidades e interfaces <Domínio>Store); services e controllers não importam de repositories/.
+  - Autorização em policies/, chamada pelo service. Rotas autenticadas usam onRequest: app.requireAuth.
 - frontend: mobile-first; features/<domínio>, components/ genéricos, pages/ só compõe.
 - O app Next antigo (src/) é referência de comportamento, não de estrutura.
 - Detalhes: docs/architecture.md (leia só se a spec pedir).
