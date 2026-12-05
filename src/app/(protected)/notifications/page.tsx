@@ -48,9 +48,9 @@ export default async function NotificationsPage({
       take: pageSize + 1,
     }),
     prisma.notification.count({ where: { userId: session.user.id, readAt: null } }),
-    prisma.spaceManager.findFirst({
+    prisma.coordinationManager.findFirst({
       where: { managerId: session.user.id },
-      select: { spaceId: true },
+      select: { coordinationId: true },
     }),
     isAdminUser(session.user.id),
   ]);
@@ -66,7 +66,7 @@ export default async function NotificationsPage({
           <Link href="/resources">Recursos</Link>
           <Link href="/bookings">Agendamentos</Link>
           {managerAssignment && <Link href="/review">Analisar solicitações</Link>}
-          {isAdmin && <Link href="/admin/spaces">Gerenciar espaços</Link>}
+          {isAdmin && <Link href="/admin/spaces">Gerenciar coordenações</Link>}
           <SignOutButton />
         </nav>
       </header>

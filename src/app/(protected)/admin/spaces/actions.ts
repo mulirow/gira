@@ -10,9 +10,9 @@ function formString(formData: FormData, key: string) {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function resultUrl(result: string, spaceId?: string) {
+function resultUrl(result: string, coordinationId?: string) {
   const query = new URLSearchParams({ result });
-  if (spaceId) query.set("spaceId", spaceId);
+  if (coordinationId) query.set("coordinationId", coordinationId);
   return `/admin/spaces?${query}`;
 }
 
@@ -24,7 +24,7 @@ function isForeignKeyConstraintError(error: unknown) {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2003";
 }
 
-export async function createSpace(formData: FormData) {
+export async function createCoordination(formData: FormData) {
   await requireAdmin();
   const name = formString(formData, "name");
 
@@ -33,79 +33,79 @@ export async function createSpace(formData: FormData) {
   }
 
   try {
-    const space = await prisma.space.create({ data: { name } });
+    const coordination = await prisma.coordination.create({ data: { name } });
     revalidatePath("/admin/spaces");
-    redirect(resultUrl("created", space.id));
+    redirect(resultUrl("created", coordination.id));
   } catch (error) {
     if (isUniqueConstraintError(error)) redirect(resultUrl("name-taken"));
     throw error;
   }
 }
 
-export async function updateSpace(formData: FormData) {
+export async function updateCoordination(formData: FormData) {
   await requireAdmin();
-  const spaceId = formString(formData, "spaceId");
+  const coordinationId = formString(formData, "coordinationId");
   const name = formString(formData, "name");
 
-  if (!spaceId || name.length < 2 || name.length > 100) {
-    redirect(resultUrl("invalid-name", spaceId));
+  if (!coordinationId || name.length < 2 || name.length > 100) {
+    redirect(resultUrl("invalid-name", coordinationId));
   }
 
   try {
-    const result = await prisma.space.updateMany({
-      where: { id: spaceId, isActive: true },
+    const result = await prisma.coordination.updateMany({
+      where: { id: coordinationId, isActive: true },
       data: { name },
     });
     revalidatePath("/admin/spaces");
-    redirect(resultUrl(result.count === 1 ? "updated" : "unavailable", spaceId));
+    redirect(resultUrl(result.count === 1 ? "updated" : "unavailable", coordinationId));
   } catch (error) {
-    if (isUniqueConstraintError(error)) redirect(resultUrl("name-taken", spaceId));
+    if (isUniqueConstraintError(error)) redirect(resultUrl("name-taken", coordinationId));
     throw error;
   }
 }
 
-export async function assignSpaceManager(formData: FormData) {
+export async function assignCoordinationManager(formData: FormData) {
   await requireAdmin();
-  const spaceId = formString(formData, "spaceId");
+  const coordinationId = formString(formData, "coordinationId");
   const managerId = formString(formData, "managerId");
 
-  if (!spaceId || !managerId) redirect(resultUrl("unavailable", spaceId));
+  if (!coordinationId || !managerId) redirect(resultUrl("unavailable", coordinationId));
 
-  const space = await prisma.space.findFirst({ where: { id: spaceId, isActive: true } });
+  const coordination = await prisma.coordination.findFirst({ where: { id: coordinationId, isActive: true } });
   const user = await prisma.user.findUnique({ where: { id: managerId }, select: { id: true } });
-  if (!space || !user) redirect(resultUrl("unavailable", spaceId));
+  if (!coordination || !user) redirect(resultUrl("unavailable", coordinationId));
 
-  await prisma.spaceManager.upsert({
-    where: { spaceId_managerId: { spaceId, managerId } },
-    create: { spaceId, managerId },
+  await prisma.coordinationManager.upsert({
+    where: { coordinationId_managerId: { coordinationId, managerId } },
+    create: { coordinationId, managerId },
     update: {},
   });
   revalidatePath("/admin/spaces");
-  redirect(resultUrl("manager-assigned", spaceId));
+  redirect(resultUrl("manager-assigned", coordinationId));
 }
 
-export async function revokeSpaceManager(formData: FormData) {
+export async function revokeCoordinationManager(formData: FormData) {
   await requireAdmin();
-  const spaceId = formString(formData, "spaceId");
+  const coordinationId = formString(formData, "coordinationId");
   const managerId = formString(formData, "managerId");
 
-  if (!spaceId || !managerId) redirect(resultUrl("unavailable", spaceId));
+  if (!coordinationId || !managerId) redirect(resultUrl("unavailable", coordinationId));
 
-  await prisma.spaceManager.deleteMany({ where: { spaceId, managerId } });
+  await prisma.coordinationManager.deleteMany({ where: { coordinationId, managerId } });
   revalidatePath("/admin/spaces");
-  redirect(resultUrl("manager-revoked", spaceId));
+  redirect(resultUrl("manager-revoked", coordinationId));
 }
 
-export async function archiveSpace(formData: FormData) {
+export async function archiveCoordination(formData: FormData) {
   await requireAdmin();
-  const spaceId = formString(formData, "spaceId");
-  if (!spaceId) redirect(resultUrl("unavailable"));
+  const coordinationId = formString(formData, "coordinationId");
+  if (!coordinationId) redirect(resultUrl("unavailable"));
 
   const now = new Date();
   const result = await prisma.$transaction(async (transaction) => {
     const blockingBooking = await transaction.booking.findFirst({
       where: {
-        resource: { space: { id: spaceId } },
+        resource: { coordination: { id: coordinationId } },
         OR: [
           { status: "PENDING" },
           { status: "APPROVED", endsAt: { gt: now } },
@@ -116,66 +116,66 @@ export async function archiveSpace(formData: FormData) {
 
     if (blockingBooking) return "has-bookings";
 
-    const archived = await transaction.space.updateMany({
-      where: { id: spaceId, isActive: true },
+    const archived = await transaction.coordination.updateMany({
+      where: { id: coordinationId, isActive: true },
       data: { isActive: false },
     });
     if (archived.count !== 1) return "unavailable";
 
-    await transaction.spaceManager.deleteMany({ where: { spaceId } });
+    await transaction.coordinationManager.deleteMany({ where: { coordinationId } });
     return "archived";
   });
 
   revalidatePath("/admin/spaces");
   revalidatePath("/resources");
   revalidatePath("/bookings");
-  redirect(resultUrl(result, spaceId));
+  redirect(resultUrl(result, coordinationId));
 }
 
-export async function restoreSpace(formData: FormData) {
+export async function restoreCoordination(formData: FormData) {
   await requireAdmin();
-  const spaceId = formString(formData, "spaceId");
-  if (!spaceId) redirect(resultUrl("unavailable"));
+  const coordinationId = formString(formData, "coordinationId");
+  if (!coordinationId) redirect(resultUrl("unavailable"));
 
-  const result = await prisma.space.updateMany({
-    where: { id: spaceId, isActive: false },
+  const result = await prisma.coordination.updateMany({
+    where: { id: coordinationId, isActive: false },
     data: { isActive: true },
   });
   revalidatePath("/admin/spaces");
   revalidatePath("/resources");
   revalidatePath("/bookings");
-  redirect(resultUrl(result.count === 1 ? "restored" : "unavailable", spaceId));
+  redirect(resultUrl(result.count === 1 ? "restored" : "unavailable", coordinationId));
 }
 
-export async function deleteSpace(formData: FormData) {
+export async function deleteCoordination(formData: FormData) {
   await requireAdmin();
-  const spaceId = formString(formData, "spaceId");
-  if (!spaceId) redirect(resultUrl("unavailable"));
+  const coordinationId = formString(formData, "coordinationId");
+  if (!coordinationId) redirect(resultUrl("unavailable"));
 
   try {
     const result = await prisma.$transaction(async (transaction) => {
-      const space = await transaction.space.findUnique({
-        where: { id: spaceId },
+      const coordination = await transaction.coordination.findUnique({
+        where: { id: coordinationId },
         select: { id: true },
       });
-      if (!space) return "unavailable";
+      if (!coordination) return "unavailable";
 
       const booking = await transaction.booking.findFirst({
-        where: { resource: { space: { id: spaceId } } },
+        where: { resource: { coordination: { id: coordinationId } } },
         select: { id: true },
       });
       if (booking) return "has-bookings";
 
-      await transaction.resource.deleteMany({ where: { space: { id: spaceId } } });
-      await transaction.space.delete({ where: { id: spaceId } });
+      await transaction.resource.deleteMany({ where: { coordination: { id: coordinationId } } });
+      await transaction.coordination.delete({ where: { id: coordinationId } });
       return "deleted";
     });
 
     if (result !== "deleted") {
-      redirect(resultUrl(result === "has-bookings" ? "space-has-bookings" : "unavailable", spaceId));
+      redirect(resultUrl(result === "has-bookings" ? "space-has-bookings" : "unavailable", coordinationId));
     }
   } catch (error) {
-    if (isForeignKeyConstraintError(error)) redirect(resultUrl("space-has-bookings", spaceId));
+    if (isForeignKeyConstraintError(error)) redirect(resultUrl("space-has-bookings", coordinationId));
     throw error;
   }
 
@@ -183,5 +183,5 @@ export async function deleteSpace(formData: FormData) {
   revalidatePath("/resources");
   revalidatePath("/resources/manage");
   revalidatePath("/bookings");
-  redirect(resultUrl("deleted", spaceId));
+  redirect(resultUrl("deleted", coordinationId));
 }

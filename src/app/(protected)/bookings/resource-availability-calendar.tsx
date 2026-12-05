@@ -12,6 +12,13 @@ type ResourceAvailabilityCalendarProps = {
   resourceId: string;
 };
 
+type AvailabilityResult = {
+  resourceId: string;
+  month: Date;
+  bookings: AvailabilityBooking[];
+  failed: boolean;
+};
+
 const weekDays = [
   { short: "Dom", full: "domingo" },
   { short: "Seg", full: "segunda-feira" },
@@ -64,17 +71,17 @@ export default function ResourceAvailabilityCalendar({ resourceId }: ResourceAva
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
   const [selectedDay, setSelectedDay] = useState(() => dateKey(new Date()));
-  const [bookings, setBookings] = useState<AvailabilityBooking[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const [result, setResult] = useState<AvailabilityResult | null>(null);
   const dayButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const shouldFocusSelectedDay = useRef(false);
-  const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
+  const currentResult = result?.month === month && result.resourceId === resourceId ? result : null;
+  const bookings = currentResult?.bookings ?? [];
+  const loading = currentResult === null;
+  const loadError = currentResult?.failed ?? false;
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
-    setLoadError(false);
+    const monthKey = dateKey(month).slice(0, 7);
 
     fetch(`/api/resources/${encodeURIComponent(resourceId)}/bookings?month=${monthKey}`, {
       signal: controller.signal,
@@ -86,20 +93,19 @@ export default function ResourceAvailabilityCalendar({ resourceId }: ResourceAva
         }
         return response.json() as Promise<AvailabilityBooking[]>;
       })
-      .then((data) => setBookings(data))
-      .catch((error: unknown) => {
-        if (error instanceof Error && error.name !== "AbortError") {
-          setLoadError(true);
+      .then((bookings) => {
+        if (!controller.signal.aborted) {
+          setResult({ resourceId, month, bookings, failed: false });
         }
       })
-      .finally(() => {
+      .catch(() => {
         if (!controller.signal.aborted) {
-          setLoading(false);
+          setResult({ resourceId, month, bookings: [], failed: true });
         }
       });
 
     return () => controller.abort();
-  }, [resourceId, monthKey]);
+  }, [resourceId, month]);
 
   useEffect(() => {
     if (!shouldFocusSelectedDay.current) {
@@ -108,7 +114,7 @@ export default function ResourceAvailabilityCalendar({ resourceId }: ResourceAva
 
     dayButtonRefs.current.get(selectedDay)?.focus();
     shouldFocusSelectedDay.current = false;
-  }, [monthKey, selectedDay]);
+  }, [month, selectedDay]);
 
   const year = month.getFullYear();
   const monthIndex = month.getMonth();
@@ -132,16 +138,20 @@ export default function ResourceAvailabilityCalendar({ resourceId }: ResourceAva
   const selectedPendingCount = selectedBookings.filter((booking) => booking.status === "PENDING").length;
   const selectedApprovedCount = selectedBookings.filter((booking) => booking.status === "APPROVED").length;
 
+  function selectDate(date: Date) {
+    if (date.getFullYear() !== year || date.getMonth() !== monthIndex) {
+      setMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+    }
+    setSelectedDay(dateKey(date));
+  }
+
   function changeMonth(offset: number) {
-    const nextMonth = new Date(year, monthIndex + offset, 1);
-    setMonth(nextMonth);
-    setSelectedDay(dateKey(nextMonth));
+    selectDate(new Date(year, monthIndex + offset, 1));
   }
 
   function selectAndFocusDate(date: Date) {
     shouldFocusSelectedDay.current = true;
-    setMonth(new Date(date.getFullYear(), date.getMonth(), 1));
-    setSelectedDay(dateKey(date));
+    selectDate(date);
   }
 
   function onDayKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, date: Date) {

@@ -14,13 +14,13 @@ type ManageResourcesPageProps = {
 
 const resultMessages: Record<string, string> = {
   created: "Recurso cadastrado.",
-  "name-taken": "Já existe um recurso com esse nome neste espaço.",
+  "name-taken": "Já existe um recurso com esse nome nesta coordenação.",
   "details-updated": "Informações do recurso atualizadas.",
   "status-updated": "Condição operacional atualizada.",
   "resource-deleted": "Recurso excluído.",
   "resource-has-bookings": "Este recurso não pode ser excluído porque possui histórico de reservas.",
   invalid: "Confira os dados informados e tente novamente.",
-  unavailable: "Não foi possível concluir a operação neste espaço.",
+  unavailable: "Não foi possível concluir a operação nesta coordenação.",
 };
 
 const statusLabels = {
@@ -34,10 +34,10 @@ export default async function ManageResourcesPage({ searchParams }: ManageResour
   if (!session) redirect("/login");
 
   const [assignments, params] = await Promise.all([
-    prisma.spaceManager.findMany({
-      where: { managerId: session.user.id, space: { isActive: true } },
+    prisma.coordinationManager.findMany({
+      where: { managerId: session.user.id, coordination: { isActive: true } },
       select: {
-        space: {
+        coordination: {
           select: {
             id: true,
             name: true,
@@ -45,7 +45,7 @@ export default async function ManageResourcesPage({ searchParams }: ManageResour
           },
         },
       },
-      orderBy: { space: { name: "asc" } },
+      orderBy: { coordination: { name: "asc" } },
     }),
     searchParams,
   ]);
@@ -80,28 +80,28 @@ export default async function ManageResourcesPage({ searchParams }: ManageResour
         {resultMessage && <p className="resource-action-feedback" role="status">{resultMessage}</p>}
 
         <div className="resource-location-groups">
-          {assignments.map(({ space }) => (
-            <section key={space.id} aria-labelledby={`managed-space-${space.id}`}>
-              <h2 id={`managed-space-${space.id}`} className="resource-location-heading">
-                <span>{space.name}</span>
-                <span className="resource-count">{space.resources.length} recursos</span>
+          {assignments.map(({ coordination }) => (
+            <section key={coordination.id} aria-labelledby={`managed-space-${coordination.id}`}>
+              <h2 id={`managed-space-${coordination.id}`} className="resource-location-heading">
+                <span>{coordination.name}</span>
+                <span className="resource-count">{coordination.resources.length} recursos</span>
               </h2>
 
-              <section className="resource-manager-tools" aria-label={`Cadastrar recurso em ${space.name}`}>
+              <section className="resource-manager-tools" aria-label={`Cadastrar recurso para ${coordination.name}`}>
                 <h3>Cadastrar recurso</h3>
                 <form className="resource-create-form" action={createResource}>
-                  <input type="hidden" name="spaceId" value={space.id} />
-                  <label htmlFor={`new-resource-name-${space.id}`}>
+                  <input type="hidden" name="coordinationId" value={coordination.id} />
+                  <label htmlFor={`new-resource-name-${coordination.id}`}>
                     Nome
-                    <input id={`new-resource-name-${space.id}`} name="name" minLength={2} maxLength={100} required />
+                    <input id={`new-resource-name-${coordination.id}`} name="name" minLength={2} maxLength={100} required />
                   </label>
-                  <label htmlFor={`new-resource-description-${space.id}`}>
+                  <label htmlFor={`new-resource-description-${coordination.id}`}>
                     Descrição
-                    <textarea id={`new-resource-description-${space.id}`} name="description" minLength={2} maxLength={1000} required />
+                    <textarea id={`new-resource-description-${coordination.id}`} name="description" minLength={2} maxLength={1000} required />
                   </label>
-                  <label htmlFor={`new-resource-status-${space.id}`}>
+                  <label htmlFor={`new-resource-status-${coordination.id}`}>
                     Condição inicial
-                    <select id={`new-resource-status-${space.id}`} name="operationalStatus" defaultValue="AVAILABLE" required>
+                    <select id={`new-resource-status-${coordination.id}`} name="operationalStatus" defaultValue="AVAILABLE" required>
                       <option value="AVAILABLE">Disponível</option>
                       <option value="IN_MAINTENANCE">Em manutenção</option>
                       <option value="BROKEN">Quebrado</option>
@@ -111,11 +111,11 @@ export default async function ManageResourcesPage({ searchParams }: ManageResour
                 </form>
               </section>
 
-              {space.resources.length === 0 ? (
-                <p className="resource-empty">Ainda não há recursos cadastrados neste espaço.</p>
+              {coordination.resources.length === 0 ? (
+                <p className="resource-empty">Ainda não há recursos cadastrados nesta coordenação.</p>
               ) : (
                 <ul className="resource-manage-list">
-                  {space.resources.map((resource) => (
+                  {coordination.resources.map((resource) => (
                     <li key={resource.id}>
                       <div className="resource-manage-heading">
                         <ResourceEditForm

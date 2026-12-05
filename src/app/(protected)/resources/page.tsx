@@ -8,7 +8,7 @@ import { isAdminUser } from "@/lib/admin";
 import { prisma } from "@/lib/prisma";
 
 type ResourcesPageProps = {
-  searchParams: Promise<{ location?: string; operationalStatus?: string }>;
+  searchParams: Promise<{ coordinationId?: string; operationalStatus?: string }>;
 };
 
 export default async function ResourcesPage({ searchParams }: ResourcesPageProps) {
@@ -19,41 +19,38 @@ export default async function ResourcesPage({ searchParams }: ResourcesPageProps
   }
 
   const params = await searchParams;
-  const selectedLocation = params.location ?? "all";
+  const selectedCoordinationId = params.coordinationId ?? "all";
   const selectedOperationalStatus = ["AVAILABLE", "IN_MAINTENANCE", "BROKEN"].includes(params.operationalStatus ?? "")
     ? params.operationalStatus
     : "all";
-  const [allResources, locations, managerAssignments, isAdmin] = await Promise.all([
-    prisma.resource.findMany({
-      where: {
-        space: { isActive: true },
-        ...(selectedLocation !== "all" ? { location: selectedLocation } : {}),
-        ...(selectedOperationalStatus !== "all"
-          ? { operationalStatus: selectedOperationalStatus as "AVAILABLE" | "IN_MAINTENANCE" | "BROKEN" }
-          : {}),
+  const [coordinations, managerAssignments, isAdmin] = await Promise.all([
+    prisma.coordination.findMany({
+      where: { isActive: true, resources: { some: {} } },
+      select: {
+        id: true,
+        name: true,
+        resources: {
+          where: {
+            ...(selectedCoordinationId !== "all" ? { coordinationId: selectedCoordinationId } : {}),
+            ...(selectedOperationalStatus !== "all"
+              ? { operationalStatus: selectedOperationalStatus as "AVAILABLE" | "IN_MAINTENANCE" | "BROKEN" }
+              : {}),
+          },
+          select: { id: true, name: true, description: true, operationalStatus: true },
+          orderBy: { name: "asc" },
+        },
       },
-      orderBy: [{ location: "asc" }, { name: "asc" }],
+      orderBy: { name: "asc" },
     }),
-    prisma.resource.findMany({
-      where: { space: { isActive: true } },
-      distinct: ["location"],
-      select: { location: true },
-      orderBy: { location: "asc" },
-    }),
-    prisma.spaceManager.findMany({
-      where: { managerId: session.user.id, space: { isActive: true } },
-      select: { space: { select: { id: true, name: true } } },
+    prisma.coordinationManager.findMany({
+      where: { managerId: session.user.id, coordination: { isActive: true } },
+      select: { coordination: { select: { id: true, name: true } } },
     }),
     isAdminUser(session.user.id),
   ]);
 
-  const resourcesByLocation = new Map<string, typeof allResources>();
-  for (const resource of allResources) {
-    const locationResources = resourcesByLocation.get(resource.location) ?? [];
-    locationResources.push(resource);
-    resourcesByLocation.set(resource.location, locationResources);
-  }
-  const hasAnyResources = locations.length > 0;
+  const matchingCoordinations = coordinations.filter(({ resources }) => resources.length > 0);
+  const resourceCount = matchingCoordinations.reduce((count, { resources }) => count + resources.length, 0);
   return (
     <main className="dashboard-page resources-page">
       <header className="dashboard-header">
@@ -62,7 +59,7 @@ export default async function ResourcesPage({ searchParams }: ResourcesPageProps
           <Link href="/dashboard">Painel</Link>
           <Link href="/bookings">Agendamentos</Link>
           {managerAssignments.length > 0 && <Link href="/review">Analisar solicitações</Link>}
-          {isAdmin && <Link href="/admin/spaces">Gerenciar espaços</Link>}
+          {isAdmin && <Link href="/admin/spaces">Gerenciar coordenações</Link>}
           <NotificationsLink userId={session.user.id} />
           <SignOutButton />
         </nav>
@@ -76,7 +73,7 @@ export default async function ResourcesPage({ searchParams }: ResourcesPageProps
           </div>
           <div className="resource-catalog-actions">
             <p className="resource-count" aria-live="polite">
-              {allResources.length} {allResources.length === 1 ? "recurso" : "recursos"}
+              {resourceCount} {resourceCount === 1 ? "recurso" : "recursos"}
             </p>
             {managerAssignments.length > 0 && (
               <Link className="resource-manage-link" href="/resources/manage">
@@ -87,12 +84,12 @@ export default async function ResourcesPage({ searchParams }: ResourcesPageProps
         </div>
 
         <form className="resource-filters" action="/resources" aria-label="Filtrar recursos">
-          <label htmlFor="resource-location">
-            Localização
-            <select id="resource-location" name="location" defaultValue={selectedLocation}>
-              <option value="all">Todas as localizações</option>
-              {locations.map(({ location }) => (
-                <option key={location} value={location}>{location}</option>
+          <label htmlFor="resource-coordination">
+            Coordenação
+            <select id="resource-coordination" name="coordinationId" defaultValue={selectedCoordinationId}>
+              <option value="all">Todas as coordenações</option>
+              {coordinations.map(({ id, name }) => (
+                <option key={id} value={id}>{name}</option>
               ))}
             </select>
           </label>
@@ -109,22 +106,22 @@ export default async function ResourcesPage({ searchParams }: ResourcesPageProps
           <Link className="resource-filter-reset" href="/resources">Limpar</Link>
         </form>
 
-        {!hasAnyResources ? (
+        {coordinations.length === 0 ? (
           <div className="resource-empty" role="status">
             <h2>Nenhum recurso cadastrado por enquanto</h2>
             <p>Quando novos espaços e equipamentos estiverem disponíveis, eles aparecerão aqui.</p>
           </div>
-        ) : allResources.length === 0 ? (
+        ) : resourceCount === 0 ? (
           <div className="resource-empty" role="status">
             <h2>Nenhum recurso encontrado</h2>
-            <p>Altere os filtros para ver recursos de outras localizações ou condições operacionais.</p>
+            <p>Altere os filtros para ver recursos de outras coordenações ou condições operacionais.</p>
           </div>
         ) : (
           <div className="resource-location-groups">
-            {[...resourcesByLocation].map(([location, resources], index) => (
-              <section key={location} aria-labelledby={`location-heading-${index}`}>
-                <h2 id={`location-heading-${index}`} className="resource-location-heading">
-                  <span>{location}</span>
+            {matchingCoordinations.map(({ id, name, resources }) => (
+              <section key={id} aria-labelledby={`coordination-heading-${id}`}>
+                <h2 id={`coordination-heading-${id}`} className="resource-location-heading">
+                  <span>{name}</span>
                   <span className="resource-count">
                     {resources.length} {resources.length === 1 ? "recurso" : "recursos"}
                   </span>

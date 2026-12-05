@@ -29,12 +29,12 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   const [bookings, managerAssignment, isAdmin, params] = await Promise.all([
     prisma.booking.findMany({
       where: { userId: session.user.id },
-      include: { resource: { select: { name: true, location: true } } },
+      include: { resource: { select: { name: true, coordination: { select: { name: true } } } } },
       orderBy: { startsAt: "asc" },
     }),
-    prisma.spaceManager.findFirst({
+    prisma.coordinationManager.findFirst({
       where: { managerId: session.user.id },
-      select: { spaceId: true },
+      select: { coordinationId: true },
     }),
     isAdminUser(session.user.id),
     searchParams,
@@ -57,7 +57,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       <li key={booking.id}>
         <div>
           <h3>{booking.resource.name}</h3>
-          <p>{booking.resource.location}</p>
+          <p>{booking.resource.coordination.name}</p>
         </div>
         <p className="booking-period">
           {booking.startsAt.toLocaleString("pt-BR")} – {booking.endsAt.toLocaleString("pt-BR")}
@@ -86,7 +86,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
           <Link href="/resources">Recursos</Link>
           <Link href="/bookings">Agendamentos</Link>
           {managerAssignment && <Link href="/review">Analisar solicitações</Link>}
-          {isAdmin && <Link href="/admin/spaces">Gerenciar espaços</Link>}
+          {isAdmin && <Link href="/admin/spaces">Gerenciar coordenações</Link>}
           <NotificationsLink userId={session.user.id} />
           <SignOutButton />
         </nav>

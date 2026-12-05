@@ -23,11 +23,11 @@ export async function GET(
     where: { id: resourceId },
     select: {
       operationalStatus: true,
-      space: { select: { isActive: true } },
+      coordination: { select: { isActive: true } },
     },
   });
 
-  if (!resource || resource.operationalStatus !== "AVAILABLE" || !resource.space.isActive) {
+  if (!resource || resource.operationalStatus !== "AVAILABLE" || !resource.coordination.isActive) {
     return Response.json({ error: "Recurso indisponível." }, { status: 404 });
   }
 

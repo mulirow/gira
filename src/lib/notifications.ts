@@ -26,7 +26,7 @@ export async function createBookingStatusNotification(
       startsAt: true,
       endsAt: true,
       rejectionReason: true,
-      resource: { select: { name: true, location: true } },
+      resource: { select: { name: true, coordination: { select: { name: true } } } },
     },
   });
 
@@ -36,7 +36,7 @@ export async function createBookingStatusNotification(
       bookingId,
       status,
       resourceName: booking.resource.name,
-      resourceLocation: booking.resource.location,
+      resourceLocation: booking.resource.coordination.name,
       startsAt: booking.startsAt,
       endsAt: booking.endsAt,
       reason: status === "REJECTED" ? booking.rejectionReason : null,

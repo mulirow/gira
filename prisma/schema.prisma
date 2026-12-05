@@ -8,6 +8,13 @@ generator client {
   output   = "../src/generated/prisma"
 }
 
+// Client used by backend/ (Fastify). The Next app keeps using the generator above.
+generator backend {
+  provider     = "prisma-client"
+  output       = "../backend/src/generated/prisma"
+  moduleFormat = "esm"
+}
+
 datasource db {
   provider = "postgresql"
 }
@@ -24,7 +31,7 @@ model User {
   sessions      Session[]
   accounts      Account[]
   bookings      Booking[]
-  managedSpaces SpaceManager[]
+  managedCoordinations CoordinationManager[]
   notifications Notification[]
 }
 
@@ -76,16 +83,15 @@ model Resource {
   id                String                    @id @default(cuid())
   name              String
   description       String
-  location          String
+  coordinationId    String
   operationalStatus ResourceOperationalStatus @default(AVAILABLE)
   createdAt         DateTime                  @default(now())
   updatedAt         DateTime                  @updatedAt
   bookings          Booking[]
-  space             Space                     @relation(fields: [location], references: [name], onDelete: Restrict, onUpdate: Cascade)
+  coordination      Coordination              @relation(fields: [coordinationId], references: [id], onDelete: Restrict)
 
   @@index([operationalStatus, name])
-  @@index([location])
-  @@unique([location, name])
+  @@unique([coordinationId, name])
 }
 
 enum ResourceOperationalStatus {
@@ -94,24 +100,24 @@ enum ResourceOperationalStatus {
   BROKEN
 }
 
-model Space {
+model Coordination {
   id                 String         @id @default(cuid())
   name               String         @unique
   isActive           Boolean        @default(true)
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
   resources          Resource[]
-  managerAssignments SpaceManager[]
+  managerAssignments CoordinationManager[]
 }
 
-model SpaceManager {
-  spaceId    String
-  managerId  String
-  assignedAt DateTime @default(now())
-  space      Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  manager    User     @relation(fields: [managerId], references: [id], onDelete: Cascade)
+model CoordinationManager {
+  coordinationId String
+  managerId      String
+  assignedAt     DateTime     @default(now())
+  coordination   Coordination @relation(fields: [coordinationId], references: [id], onDelete: Cascade)
+  manager        User         @relation(fields: [managerId], references: [id], onDelete: Cascade)
 
-  @@id([spaceId, managerId])
+  @@id([coordinationId, managerId])
   @@index([managerId])
 }
 
@@ -122,6 +128,9 @@ enum BookingStatus {
   CANCELED
 }
 
+/// No two PENDING/APPROVED bookings of the same resource may overlap, and endsAt must be after startsAt.
+/// Enforced by the database (migration 20261203000000_booking_no_overlap): the constraints
+/// "Booking_no_overlap" (EXCLUDE USING gist) and "Booking_valid_period" (CHECK) are not modeled by Prisma.
 model Booking {
   id              String        @id @default(cuid())
   resourceId      String

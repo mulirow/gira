@@ -1,36 +1,51 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Gira
 
-## Getting Started
+Aplicação para gestão e reserva de salas no CAC da UFPE.
 
-First, run the development server:
+## Subir com Docker Compose
+
+Na raiz do projeto, crie o `.env` a partir do modelo.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+test -f .env || cp .env.example .env
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Gere dois valores com `openssl rand -hex 32`, um para `POSTGRES_PASSWORD` e outro para `BETTER_AUTH_SECRET`. Use uma senha hexadecimal para compor a URL do PostgreSQL. Preencha `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` com as credenciais do projeto no Google Cloud. Cadastre `http://localhost:3000/api/auth/callback/google` como URI de redirecionamento autorizada.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+docker compose up --build -d --wait
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+O Compose cria o banco `gira`, executa as migrações do Prisma e inicia o Next.js após a conclusão delas. A aplicação fica em [localhost:3000](http://localhost:3000). O PostgreSQL fica na rede interna do Compose, sem porta publicada no host. Para usar outra porta na aplicação, ajuste `GIRA_APP_PORT`, `BETTER_AUTH_URL` e a URI no Google Cloud.
 
-## Learn More
+Use `docker compose logs -f app` para acompanhar a aplicação e `docker compose down` para parar os serviços. O volume mantém os dados entre subidas.
 
-To learn more about Next.js, take a look at the following resources:
+Se você já criou o volume do Gira com a configuração anterior, atualize a senha do usuário do banco antes de iniciar a aplicação. Execute os comandos abaixo e informe a senha definida em `POSTGRES_PASSWORD` quando solicitado.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+docker compose up -d --wait db
+docker compose exec db psql -U postgres -d gira -c '\password postgres'
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Desenvolvimento com Node.js
 
-## Deploy on Vercel
+Para usar `npm run dev` com um PostgreSQL próprio, use Node.js 24 LTS e preencha `DATABASE_URL` no `.env`. Se a conexão usar um pool externo, use `DIRECT_URL` para a conexão direta das migrações.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+npm ci
+npm run db:generate
+npm run db:migrate
+npm run dev
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Testes automatizados
+
+Instale o Chromium do Playwright uma vez e rode a suíte com o Docker ligado.
+
+```bash
+npm ci
+npx playwright install chromium --only-shell
+npm test
+```
+
+Os scripts `npm run test:unit`, `npm run test:integration` e `npm run test:e2e` também funcionam separadamente. Integração e e2e criam um PostgreSQL descartável, aplicam as migrações e removem o banco ao terminar. O e2e compila o Next.js, inicia a aplicação na porta local 3130 e cria sessões de teste sem acessar o Google.
