@@ -43,6 +43,12 @@ services:
       BETTER_AUTH_SECRET: "${BETTER_AUTH_SECRET:?Defina BETTER_AUTH_SECRET no .env}"
       GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:?Defina GOOGLE_CLIENT_ID no .env}"
       GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:?Defina GOOGLE_CLIENT_SECRET no .env}"
+      SMTP_HOST: "${SMTP_HOST:?Defina SMTP_HOST no .env}"
+      SMTP_PORT: "${SMTP_PORT:?Defina SMTP_PORT no .env}"
+      SMTP_SECURE: "${SMTP_SECURE:?Defina SMTP_SECURE no .env}"
+      SMTP_USER: "${SMTP_USER?Defina SMTP_USER no .env (pode ficar vazio)}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD?Defina SMTP_PASSWORD no .env (pode ficar vazio)}"
+      MAIL_FROM: "${MAIL_FROM:?Defina MAIL_FROM no .env}"
     networks:
       - default
       - database
@@ -51,6 +57,28 @@ services:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3333/health/ready').then(response => process.exit(response.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # Coletor de e-mail só para desenvolvimento: sem autenticação, UI só em 127.0.0.1, SMTP só na rede interna.
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    user: "65534:65534"
+    environment:
+      MP_DATABASE: /tmp/mailpit.db
+      MP_MAX_MESSAGES: "100"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:?Defina MAILPIT_UI_PORT no .env}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
       interval: 5s
       timeout: 3s
       retries: 12

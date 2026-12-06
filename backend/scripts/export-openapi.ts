@@ -16,6 +16,12 @@ const placeholderEnv: Env = {
   GOOGLE_CLIENT_ID: "placeholder",
   GOOGLE_CLIENT_SECRET: "placeholder",
   FRONTEND_URL: "http://localhost:5173",
+  SMTP_HOST: "127.0.0.1",
+  SMTP_PORT: 1,
+  SMTP_SECURE: false,
+  SMTP_USER: "",
+  SMTP_PASSWORD: "",
+  MAIL_FROM: "Gira <nao-responda@gira.local>",
 };
 
 export const OPENAPI_PATH = fileURLToPath(new URL("../openapi.json", import.meta.url));

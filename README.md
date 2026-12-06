@@ -22,6 +22,7 @@ Os `.env` ficam fora do git. Os exemplos já são coerentes entre si; se mudar u
 | `APP_PORT` (raiz) | porta do `APP_URL` (raiz) |
 | `GIRA_DEV_PORT` (`frontend/.env`) | porta de `BETTER_AUTH_URL` e `FRONTEND_URL` (`backend/.env`) |
 | `PORT` (`backend/.env`) | porta de `GIRA_API_PROXY_TARGET` (`frontend/.env`) |
+| `MAILPIT_SMTP_PORT` (raiz) | `SMTP_PORT` (`backend/.env`) |
 
 ## Subir com Docker Compose
 
@@ -67,9 +68,22 @@ docker compose up -d --wait db
 docker compose exec db psql -U postgres -d gira -c '\password postgres'
 ```
 
+## E-mail
+
+O backend envia e-mail por SMTP, configurado só pelo `.env` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` e `MAIL_FROM`). Nos exemplos o destino é o Mailpit, um coletor que guarda tudo em memória sem enviar nada para fora. Veja as mensagens em `http://localhost:<MAILPIT_UI_PORT>` ([localhost:8025](http://localhost:8025) com o exemplo). No Compose completo o SMTP do Mailpit fica só na rede interna; no `compose.dev.yaml` ele também escuta em `127.0.0.1:MAILPIT_SMTP_PORT`.
+
+Para conferir a configuração, envie um e-mail de teste (use um endereço seu):
+
+```bash
+npm run mail:test -w backend -- --to voce@ufpe.br    # desenvolvimento local
+docker compose exec backend node backend/dist/cli/send-test-mail.js --to voce@ufpe.br    # Docker
+```
+
+**O Mailpit não entra em ambiente com usuários reais:** não tem autenticação e, quando houver links de verificação e redefinição de senha, qualquer pessoa com acesso ao host leria esses tokens. Em produção troque todos os `SMTP_*` e o `MAIL_FROM` por um servidor real, com usuário e senha e TLS (`SMTP_SECURE=true` ou STARTTLS); o backend recusa os valores de exemplo (host `mailpit`/`localhost`, `MAIL_FROM` com `.local`) com `NODE_ENV=production`. A escolha do provedor SMTP está pendente (pergunta 16).
+
 ## Desenvolvimento local
 
-Use Node.js 24 LTS. O Compose de desenvolvimento sobe só o banco, em `127.0.0.1:DB_PORT`; backend e frontend rodam com `npm run dev`. Copie os `.env` (veja Configuração) e rode:
+Use Node.js 24 LTS. O Compose de desenvolvimento sobe o banco (`127.0.0.1:DB_PORT`) e o Mailpit; backend e frontend rodam com `npm run dev`. Copie os `.env` (veja Configuração) e rode:
 
 ```bash
 npm ci

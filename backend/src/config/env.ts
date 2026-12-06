@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseMailbox } from "../domain/mail.js";
 
 const httpUrl = z.url({ protocol: /^https?$/ });
 
@@ -13,6 +14,14 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().min(1),
   GOOGLE_CLIENT_SECRET: z.string().min(1),
   FRONTEND_URL: httpUrl,
+  SMTP_HOST: z.string().min(1),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535),
+  // true: implicit TLS (465); false: STARTTLS (required by the adapter in production).
+  SMTP_SECURE: z.enum(["true", "false"]).transform((value) => value === "true"),
+  // Both empty means no authentication (Mailpit); one empty and the other not is an error.
+  SMTP_USER: z.string(),
+  SMTP_PASSWORD: z.string(),
+  MAIL_FROM: z.string().refine((value) => parseMailbox(value) !== null),
 });
 
 // Values of the .env.example files: fine for localhost, never for production.
@@ -21,9 +30,20 @@ const EXAMPLE_GOOGLE_ID_PREFIX = "seu-client-id";
 const EXAMPLE_GOOGLE_SECRET = "seu-client-secret";
 const EXAMPLE_DATABASE_PASSWORD = "gira_dev_password";
 
+// Hosts and sender domains of the examples (Mailpit): a local collector, never a real SMTP server.
+const EXAMPLE_SMTP_HOSTS = new Set(["mailpit", "localhost", "127.0.0.1", "::1", "[::1]"]);
+const EXAMPLE_MAIL_DOMAIN = /\.(local|test)$/i;
+
 const envSchemaWithRules = envSchema.superRefine((env, ctx) => {
-  if (env.NODE_ENV !== "production") return;
   const refuse = (key: keyof typeof env, message: string) => ctx.addIssue({ code: "custom", path: [key], message });
+  if ((env.SMTP_USER === "") !== (env.SMTP_PASSWORD === "")) {
+    refuse(env.SMTP_USER === "" ? "SMTP_USER" : "SMTP_PASSWORD", "user and password must be set together");
+  }
+  if (env.NODE_ENV !== "production") return;
+  if (env.SMTP_USER === "") refuse("SMTP_USER", "authentication is required in production");
+  if (env.SMTP_PASSWORD === "") refuse("SMTP_PASSWORD", "authentication is required in production");
+  if (EXAMPLE_SMTP_HOSTS.has(env.SMTP_HOST.toLowerCase())) refuse("SMTP_HOST", "example value in production");
+  if (EXAMPLE_MAIL_DOMAIN.test(parseMailbox(env.MAIL_FROM)?.address ?? "")) refuse("MAIL_FROM", "example value in production");
   // Secure session cookies need https end to end.
   for (const key of ["BETTER_AUTH_URL", "FRONTEND_URL"] as const) {
     if (!env[key].startsWith("https://")) refuse(key, "must use https in production");

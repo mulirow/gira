@@ -45,6 +45,13 @@ export default defineConfig({
         FRONTEND_URL: origin,
         GOOGLE_CLIENT_ID: "e2e.apps.googleusercontent.com",
         GOOGLE_CLIENT_SECRET: "e2e-not-a-real-secret",
+        // Inert: no e2e flow sends e-mail yet, so nothing listens on this closed port.
+        SMTP_HOST: "127.0.0.1",
+        SMTP_PORT: "1",
+        SMTP_SECURE: "false",
+        SMTP_USER: "",
+        SMTP_PASSWORD: "",
+        MAIL_FROM: "Gira <nao-responda@gira.local>",
       },
     },
     {

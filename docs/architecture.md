@@ -87,6 +87,18 @@ Cada decisão tem **Decisão**, **Motivo** e **Onde** (arquivo ou teste que a ga
 - **Motivo:** um padrão no código esconde a configuração real e pode subir um ambiente inseguro sem ninguém notar (host aberto, segredo conhecido). Com tudo no `.env`, copiar o exemplo basta para testar e esquecer uma chave dá erro claro.
 - **Onde:** `backend/src/config/env.ts` e `backend/prisma.config.ts` (carrega só `backend/.env`, sem sobrescrever o ambiente), `frontend/vite.config.ts`, `e2e/support/env.ts`, `compose.yaml`, `compose.dev.yaml`, os quatro `.env.example`; testes `env.test.ts` e `security.test.ts`.
 
+## 12. E-mail por SMTP
+- **Decisão:**
+  - A porta `Mailer` (`{ to, subject, text }`) fica em `domain/mail.ts`; o adaptador `createSmtpMailer` (nodemailer) fica só em `lib/smtp-mailer.ts` e é injetado. Nenhum service importa nodemailer.
+  - Configuração só pelo `.env`, sem padrão: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`. Usuário e senha vazios juntos = sem autenticação (Mailpit); um só vazio é erro.
+  - Em `production` o `env.ts` exige usuário e senha e recusa host `mailpit`/`localhost`/`127.0.0.1`/`::1` e remetente `.local`/`.test`; o adaptador exige TLS (`SMTP_SECURE=true` ou `requireTLS`), com `tls.minVersion` TLSv1.2, e nunca usa `ignoreTLS` nem certificado sem verificação. O erro cita só a chave.
+  - Destinatário: um único endereço, passado ao nodemailer como objeto `{ name: "", address }` (nunca como string, que seria reanalisada); assunto em linha única até 200 caracteres; só corpo `text`; sem `headers`, `cc`, `bcc` nem anexos. Violação falha antes de abrir conexão.
+  - Timeouts de 5 s (conexão), 5 s (saudação) e 10 s (socket), sem pool. `logger` e `debug` do transporte desligados (imprimiriam o `AUTH` e o `RCPT TO`).
+  - Logs `mail.sent` (`messageId`) e `mail.failed` (`code`); nunca destinatário, assunto, corpo, credenciais nem a resposta do servidor. O erro de envio vira `MailDeliveryError` com mensagem fixa e só o `code`.
+  - O comando `mail:test` (`cli/send-test-mail.ts`) confere a configuração; é do operador, sem rota.
+- **Motivo:** a verificação de e-mail e a recuperação de senha (TASK-020/021) dependem de um envio que não permita injeção de cabeçalhos nem vaze dados pelo log.
+- **Onde:** `domain/mail.ts`, `lib/smtp-mailer.ts`, `config/env.ts`, `cli/send-test-mail.ts`; testes `smtp-mailer.test.ts` (unit e integração com Mailpit via Testcontainers), `env.test.ts`.
+
 ## Pendências de segurança
 Registradas pelo papel da Segurança; não são decisões.
 - `trustProxy` × rate limit: atrás do `web`, todos os usuários compartilham um bucket; o `compose.yaml` não vai para produção antes da TASK-012 (médio).
@@ -94,3 +106,5 @@ Registradas pelo papel da Segurança; não são decisões.
 - `npm audit --omit=dev` (após a remoção do Next): cross-spawn (crítico) e effect (alto, via CLI do prisma); minimatch saiu (Humano).
 - Limite de 10/min por IP × NAT do campus (recalibrar na TASK-012).
 - Reservas sem rate limit nem limite de duração/antecedência: um usuário logado bloqueia salas com PENDING (a constraint conta PENDING). Com os vários dias, um pedido novo tem no máximo 31 dias, cada um dentro do próprio dia local, então já não bloqueia uma sala por anos como um único período até 9999; isso reduz o abuso, mas não fecha o item (reservas antigas longas continuam como 1 slot). Decisão do Humano: limite por `userId` em POST /api/bookings e teto de PENDING ativas/duração (alto; TASK-006).
+- Mailpit é um coletor sem autenticação: não entra em ambiente com usuários reais. Quando a TASK-020/021 mandar links de verificação e redefinição, quem acessa o host lê esses tokens; antes disso é preciso `SMTP_*` reais (pergunta 16).
+- Mailpit não tem autenticação e guarda os e-mails (inclusive futuros links de verificação e redefinição, TASK-020/021): fica só em `127.0.0.1`, SMTP interno no `compose.yaml`, sem volume; não entra em ambiente com usuários reais, que exige `SMTP_*` reais (pergunta 16; Humano).
