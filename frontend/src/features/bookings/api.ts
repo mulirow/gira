@@ -69,9 +69,10 @@ function useBookingMutation<TVariables, TResult = unknown>(mutationFn: (variable
 export type BookingRequestBody = RequestBody<paths["/api/bookings"]["post"]>;
 
 export function useRequestBooking() {
-  return useBookingMutation(async ({ resourceId, startsAt, endsAt }: BookingRequestBody) => {
-    // Only these three fields: the backend decides who the requester is and the initial status.
-    await client.POST("/api/bookings", { body: { resourceId: idSchema.parse(resourceId), startsAt, endsAt } });
+  return useBookingMutation(async ({ resourceId, days }: BookingRequestBody) => {
+    // Only these fields: the backend decides who the requester is and the initial status.
+    const body = { resourceId: idSchema.parse(resourceId), days: days.map(({ startsAt, endsAt }) => ({ startsAt, endsAt })) };
+    await client.POST("/api/bookings", { body });
   });
 }
 

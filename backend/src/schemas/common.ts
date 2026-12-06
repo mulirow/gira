@@ -14,7 +14,13 @@ export const errorResponseSchema = z
   .object({
     code: z.string(),
     message: z.string(),
-    details: z.array(z.object({ path: z.string(), message: z.string() })).optional(),
+    // Validation errors list the fields; booking errors name the local day or the position of the day.
+    details: z
+      .union([
+        z.array(z.object({ path: z.string(), message: z.string() })),
+        z.object({ day: z.string().optional(), dayIndex: z.number().optional() }),
+      ])
+      .optional(),
   })
   .meta({ id: "ErrorResponse" });
 

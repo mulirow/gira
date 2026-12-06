@@ -130,9 +130,9 @@ enum BookingStatus {
   CANCELED
 }
 
-/// No two PENDING/APPROVED bookings of the same resource may overlap, and endsAt must be after startsAt.
-/// Enforced by the database (migration 20261203000000_booking_no_overlap): the constraints
-/// "Booking_no_overlap" (EXCLUDE USING gist) and "Booking_valid_period" (CHECK) are not modeled by Prisma.
+/// A booking request of 1 to 31 days (see BookingSlot). `startsAt`/`endsAt` are the total interval.
+/// "Booking_valid_period" (CHECK endsAt > startsAt) is enforced by the database, not modeled by Prisma;
+/// the no-overlap rule lives in BookingSlot.
 model Booking {
   id              String        @id @default(cuid())
   resourceId      String
@@ -146,9 +146,27 @@ model Booking {
   resource        Resource       @relation(fields: [resourceId], references: [id], onDelete: Restrict)
   user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   notifications   Notification[]
+  slots           BookingSlot[]
 
   @@index([resourceId, startsAt, endsAt, status])
   @@index([userId, createdAt])
+}
+
+/// One day of a booking request. `startsAt`/`endsAt` of the Booking are the total interval.
+/// `status` copies the booking's status, updated in the same transaction: the exclusion constraint only
+/// sees its own table. Enforced by the database (migration 20261207000000_booking_slots):
+/// "Booking_no_overlap" (EXCLUDE USING gist) and "BookingSlot_valid_period" (CHECK), not modeled by Prisma.
+model BookingSlot {
+  id         String        @id @default(cuid())
+  bookingId  String
+  resourceId String
+  startsAt   DateTime      @db.Timestamptz(3)
+  endsAt     DateTime      @db.Timestamptz(3)
+  status     BookingStatus
+  booking    Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([resourceId, startsAt, endsAt, status])
+  @@index([bookingId])
 }
 
 // Notificação enviada ao solicitante quando um gestor muda o status da reserva.

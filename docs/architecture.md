@@ -57,6 +57,17 @@ Cada decisão tem **Decisão**, **Motivo** e **Onde** (arquivo ou teste que a ga
 - **Motivo:** a regra "sem conflito" e as corridas entre admins não podem depender só do código da aplicação; um pedido travado não pode segurar lock indefinidamente.
 - **Onde:** `prisma/migrations/20261203000000_booking_no_overlap/`, `repositories/coordination-repository.ts`, `repositories/prisma-client.ts`, `repositories/prisma-errors.ts`; testes `booking-constraints.test.ts`, `database-timeout.test.ts`, `admin-coordinations.test.ts`.
 
+### Pedido de reserva com vários dias
+- **Decisão:**
+  - `Booking` é o pedido (mesmo id e mesmas rotas); `startsAt`/`endsAt` dele são o intervalo total. Cada dia é uma linha de `BookingSlot` (1 a 31, em ordem) com `resourceId`, intervalo e uma cópia do `status` do pedido.
+  - A exclusion constraint `Booking_no_overlap` (mesmo nome e regra) vive em `BookingSlot`, com CHECK `BookingSlot_valid_period`; `Booking` mantém só `Booking_valid_period`. Por isso `isBookingOverlapViolation` não mudou.
+  - A cópia do status existe porque a constraint só enxerga a própria tabela: `transition` é o único código que escreve `Booking.status`. Faz o `updateMany` condicional do pedido e, só se `count = 1`, o `updateMany` dos slots, na mesma transação.
+  - `create` insere o pedido e os slots em ordem crescente numa transação (FOR SHARE da sala). Violação de overlap, deadlock ou conflito de escrita (`40P01`, `40001`, `P2034`) desfaz tudo e vira 409 `BOOKING_CONFLICT` com `details.day`.
+  - Regras do dia em `domain/booking-days.ts`, no fuso fixo `America/Recife` (`Intl`, sem biblioteca): cada dia começa e termina no mesmo dia local (término 00:00 do dia seguinte vale 24:00), os dias são consecutivos e o 1º começa no futuro. A conversão é feita pelo instante, nunca pelo offset escrito pelo cliente. Reservas antigas que atravessam a meia-noite viram 1 slot e continuam válidas.
+  - `DomainError.details` (só `day` ou `dayIndex`) chega ao `ErrorResponse` apenas em erros < 500, nunca de causa Prisma.
+- **Motivo:** reservar atravessando a meia-noite (seg 22:00–24:00 + ter 00:00–01:00) e aprovar ou cancelar o pedido inteiro, sem perder a garantia do banco contra conflito.
+- **Onde:** `prisma/migrations/20261207000000_booking_slots/` (cria a tabela, copia os dados e só depois troca a constraint), `domain/booking-days.ts`, `repositories/booking-repository.ts`, `services/booking-service.ts`; testes `booking-days.test.ts`, `booking-constraints.test.ts`, `booking-slots-migration.test.ts`, `bookings.test.ts`.
+
 ## 9. Limites de entrada
 - **Decisão:** `bodyLimit` de 64 KiB e `maxParamLength` de 128, igual ao máximo do `idSchema` (charset fechado `[A-Za-z0-9_-]`). `strictObject` é convenção das entradas (hoje em `schemas/coordinations.ts`), não um mecanismo global; as saídas usam `z.object` e, por isso, descartam campos fora do contrato. Nomes e buscas usam `VISIBLE_TEXT`, que recusa caracteres de controle e invisíveis (`\p{Cc}\p{Cf}`). Rotas autenticadas validam só depois do `onRequest`: anônimo recebe 401, nunca 400.
 - **Motivo:** impedir ids com `/`, `..` ou `\u0000`, mass assignment e saída com campo a mais; não deixar o schema servir de oráculo para quem não tem sessão.
@@ -81,4 +92,4 @@ Registradas pelo papel da Segurança; não são decisões.
 - Role do Postgres de runtime separada da de migração (hoje é o superusuário `postgres`; Humano). Ao separar, a role de runtime terá só `INSERT`/`UPDATE` em `AdminBootstrap`, sem `DELETE`: apagar o marcador reabre o `admin:bootstrap`.
 - `npm audit --omit=dev` (após a remoção do Next): cross-spawn (crítico) e effect (alto, via CLI do prisma); minimatch saiu (Humano).
 - Limite de 10/min por IP × NAT do campus (recalibrar na TASK-012).
-- Reservas sem rate limit nem limite de duração/antecedência: um usuário logado bloqueia salas por anos com PENDING (a constraint conta PENDING). Decisão do Humano: limite por `userId` em POST /api/bookings e teto de PENDING ativas/duração (alto; TASK-006).
+- Reservas sem rate limit nem limite de duração/antecedência: um usuário logado bloqueia salas com PENDING (a constraint conta PENDING). Com os vários dias, um pedido novo tem no máximo 31 dias, cada um dentro do próprio dia local, então já não bloqueia uma sala por anos como um único período até 9999; isso reduz o abuso, mas não fecha o item (reservas antigas longas continuam como 1 slot). Decisão do Humano: limite por `userId` em POST /api/bookings e teto de PENDING ativas/duração (alto; TASK-006).

@@ -13,6 +13,12 @@ function buildErrorApp() {
   app.get("/domain", async () => {
     throw new DomainError("ROOM_BUSY", 409, "Sala ocupada.");
   });
+  app.get("/domain-details", async () => {
+    throw new DomainError("DAY_BUSY", 409, "Dia ocupado.", { details: { day: "2031-03-10" }, cause: new Error("SENTINELA_CAUSA") });
+  });
+  app.get("/domain-details-500", async () => {
+    throw new DomainError("BROKEN", 500, "Quebrou.", { details: { day: "2031-03-10" } });
+  });
   app.post("/validate", { schema: { body: z.object({ age: z.number() }) } }, async () => ({ ok: true }));
   return app;
 }
@@ -47,6 +53,19 @@ describe("error handling", () => {
     const res = await buildErrorApp().inject({ method: "GET", url: "/domain" });
     expect(res.statusCode).toBe(409);
     expect(res.json()).toEqual({ code: "ROOM_BUSY", message: "Sala ocupada." });
+  });
+
+  it("passes the safe details of a client DomainError, never its cause", async () => {
+    const res = await buildErrorApp().inject({ method: "GET", url: "/domain-details" });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ code: "DAY_BUSY", message: "Dia ocupado.", details: { day: "2031-03-10" } });
+    expect(res.body).not.toContain("SENTINELA_CAUSA");
+  });
+
+  it("drops the details of a DomainError with status >= 500", async () => {
+    const res = await buildErrorApp().inject({ method: "GET", url: "/domain-details-500" });
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).not.toHaveProperty("details");
   });
 
   it.each([

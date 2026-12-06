@@ -86,7 +86,7 @@ function BookingRequestFields({ coordinations, initial }: FieldsProps) {
     const end = toUtcIso(values.endsAt);
     if (!start || !end) return;
     try {
-      await request.mutateAsync({ resourceId: values.resourceId, startsAt: start, endsAt: end });
+      await request.mutateAsync({ resourceId: values.resourceId, days: [{ startsAt: start, endsAt: end }] });
       toast.success("Solicitação enviada com sucesso");
       form.reset({ resourceId: values.resourceId, startsAt: "", endsAt: "" });
     } catch (error) {

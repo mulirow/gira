@@ -37,7 +37,10 @@ function validationBody(error: Error & { validation: { instancePath: string; key
 
 function replyDomainError(error: DomainError, request: FastifyRequest, reply: FastifyReply) {
   if (error.statusCode < 500) {
-    return reply.status(error.statusCode).send({ code: error.code, message: error.message });
+    // details only for client errors, and only the fixed shape of DomainErrorDetails (never a cause).
+    return reply
+      .status(error.statusCode)
+      .send({ code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) });
   }
   // Only name/code of the cause are logged: driver messages can contain connection details.
   const cause = error.cause as { name?: unknown; code?: unknown } | undefined;

@@ -109,8 +109,10 @@ test("limites de início e término, reajuste do término e envio em UTC com cor
   await userEvent.click(screen.getByRole("button", { name: "Enviar solicitação" }));
 
   expect(await screen.findByText("Solicitação enviada com sucesso")).toBeInTheDocument();
-  expect(posts).toEqual([{ resourceId: "sala-4", startsAt: "2030-02-02T02:59:00.000Z", endsAt: "2030-02-02T03:30:00.000Z" }]);
-  expect(Object.keys(posts[0] as object).sort()).toEqual(["endsAt", "resourceId", "startsAt"]);
+  expect(posts).toEqual([
+    { resourceId: "sala-4", days: [{ startsAt: "2030-02-02T02:59:00.000Z", endsAt: "2030-02-02T03:30:00.000Z" }] },
+  ]);
+  expect(Object.keys(posts[0] as object).sort()).toEqual(["days", "resourceId"]);
   expect(start).toHaveValue("");
   expect(end).toHaveValue("");
   expect(screen.getByRole("combobox", { name: "Sala" })).toHaveValue("sala-4");

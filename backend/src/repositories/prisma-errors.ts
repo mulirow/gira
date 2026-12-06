@@ -5,6 +5,8 @@
 
 const BOOKING_NO_OVERLAP = "Booking_no_overlap";
 const EXCLUSION_VIOLATION = "23P01";
+// Lost a lock race (deadlock) or a serialization failure: the transaction was rolled back, so retry-or-conflict.
+const LOCK_RACE_SQLSTATES = new Set(["40P01", "40001"]);
 
 type Fields = Record<string, unknown>;
 
@@ -44,6 +46,13 @@ export function isBookingOverlapViolation(error: unknown): boolean {
   // The adapter does not expose the constraint name as a field; Postgres quotes it in the message.
   // Match only the quoted name: the surrounding words follow lc_messages (e.g. "restrição" in pt_BR).
   return constraint === BOOKING_NO_OVERLAP || message?.includes(`"${BOOKING_NO_OVERLAP}"`) === true;
+}
+
+// Prisma reports a write conflict or deadlock as P2034; raw/driver errors carry the SQLSTATE.
+export function isLockRace(error: unknown): boolean {
+  if (errorCode(error) === "P2034") return true;
+  const { sqlState } = driverError(error);
+  return sqlState !== undefined && LOCK_RACE_SQLSTATES.has(sqlState);
 }
 
 export function isRecordNotFound(error: unknown): boolean {

@@ -60,12 +60,37 @@ export function futurePeriod(slot = ++bookingSlot) {
   return { startsAt, endsAt: new Date(startsAt.getTime() + 60 * 60 * 1000) };
 }
 
+interface BookingDay {
+  startsAt: Date;
+  endsAt: Date;
+}
+
+// A booking request with one slot per day, like the app writes it: the booking holds the total interval
+// and every slot copies the booking's status.
+export function createBookingWithDays(
+  prisma: PrismaClient,
+  options: { resourceId: string; userId: string; status?: BookingStatus; days: BookingDay[] },
+) {
+  const status = options.status ?? "PENDING";
+  const first = options.days[0];
+  const last = options.days[options.days.length - 1];
+  if (!first || !last) throw new Error("a booking needs at least one day");
+  return prisma.booking.create({
+    data: {
+      resourceId: options.resourceId,
+      userId: options.userId,
+      status,
+      startsAt: first.startsAt,
+      endsAt: last.endsAt,
+      slots: { create: options.days.map((day) => ({ resourceId: options.resourceId, status, ...day })) },
+    },
+  });
+}
+
 export function createBooking(
   prisma: PrismaClient,
   options: { resourceId: string; userId: string; status?: BookingStatus; startsAt?: Date; endsAt?: Date },
 ) {
-  const period = options.startsAt && options.endsAt ? { startsAt: options.startsAt, endsAt: options.endsAt } : futurePeriod();
-  return prisma.booking.create({
-    data: { resourceId: options.resourceId, userId: options.userId, status: options.status ?? "PENDING", ...period },
-  });
+  const day = options.startsAt && options.endsAt ? { startsAt: options.startsAt, endsAt: options.endsAt } : futurePeriod();
+  return createBookingWithDays(prisma, { ...options, days: [day] });
 }

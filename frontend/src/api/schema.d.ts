@@ -1217,10 +1217,12 @@ export interface paths {
                 content: {
                     "application/json": {
                         resourceId: string;
-                        /** Format: date-time */
-                        startsAt: string;
-                        /** Format: date-time */
-                        endsAt: string;
+                        days: {
+                            /** Format: date-time */
+                            startsAt: string;
+                            /** Format: date-time */
+                            endsAt: string;
+                        }[];
                     };
                 };
             };
@@ -1243,6 +1245,12 @@ export interface paths {
                             rejectionReason: string | null;
                             /** Format: date-time */
                             createdAt: string;
+                            days: {
+                                /** Format: date-time */
+                                startsAt: string;
+                                /** Format: date-time */
+                                endsAt: string;
+                            }[];
                         };
                     };
                 };
@@ -1324,6 +1332,12 @@ export interface paths {
                             rejectionReason: string | null;
                             /** Format: date-time */
                             createdAt: string;
+                            days: {
+                                /** Format: date-time */
+                                startsAt: string;
+                                /** Format: date-time */
+                                endsAt: string;
+                            }[];
                             resource: {
                                 id: string;
                                 name: string;
@@ -1385,6 +1399,12 @@ export interface paths {
                             rejectionReason: string | null;
                             /** Format: date-time */
                             createdAt: string;
+                            days: {
+                                /** Format: date-time */
+                                startsAt: string;
+                                /** Format: date-time */
+                                endsAt: string;
+                            }[];
                             resource: {
                                 id: string;
                                 name: string;
@@ -1460,6 +1480,12 @@ export interface paths {
                             rejectionReason: string | null;
                             /** Format: date-time */
                             createdAt: string;
+                            days: {
+                                /** Format: date-time */
+                                startsAt: string;
+                                /** Format: date-time */
+                                endsAt: string;
+                            }[];
                         };
                     };
                 };
@@ -1549,6 +1575,12 @@ export interface paths {
                             rejectionReason: string | null;
                             /** Format: date-time */
                             createdAt: string;
+                            days: {
+                                /** Format: date-time */
+                                startsAt: string;
+                                /** Format: date-time */
+                                endsAt: string;
+                            }[];
                         };
                     };
                 };
@@ -1649,6 +1681,12 @@ export interface paths {
                             rejectionReason: string | null;
                             /** Format: date-time */
                             createdAt: string;
+                            days: {
+                                /** Format: date-time */
+                                startsAt: string;
+                                /** Format: date-time */
+                                endsAt: string;
+                            }[];
                         };
                     };
                 };
@@ -1747,6 +1785,12 @@ export interface paths {
                             rejectionReason: string | null;
                             /** Format: date-time */
                             createdAt: string;
+                            days: {
+                                /** Format: date-time */
+                                startsAt: string;
+                                /** Format: date-time */
+                                endsAt: string;
+                            }[];
                         };
                     };
                 };
@@ -1971,7 +2015,10 @@ export interface components {
             details?: {
                 path: string;
                 message: string;
-            }[];
+            }[] | {
+                day?: string;
+                dayIndex?: number;
+            };
         };
         ErrorResponse: {
             code: string;
@@ -1979,7 +2026,10 @@ export interface components {
             details?: {
                 path: string;
                 message: string;
-            }[];
+            }[] | {
+                day?: string;
+                dayIndex?: number;
+            };
         };
     };
     responses: never;

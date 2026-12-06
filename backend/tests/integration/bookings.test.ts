@@ -1,8 +1,8 @@
 import { Writable } from "node:stream";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createSessionFactory } from "../support/auth.js";
 import { disconnectTestPrisma, getTestPrisma, resetDatabase } from "../support/database.js";
-import { createBooking, createCoordination, createResource, createUser, futurePeriod } from "../support/factories.js";
+import { createBooking, createBookingWithDays, createCoordination, createResource, createUser, futurePeriod } from "../support/factories.js";
 import { buildTestApp, testEnv } from "./helpers.js";
 
 const prisma = getTestPrisma();
@@ -10,6 +10,12 @@ const base = "/api/bookings";
 const hour = 60 * 60 * 1000;
 
 beforeEach(() => resetDatabase(prisma));
+// No transition or race may leave a slot with a status different from its booking.
+afterEach(async () => {
+  const [row] = await prisma.$queryRaw<{ count: bigint }[]>`
+    SELECT count(*) AS count FROM "BookingSlot" s JOIN "Booking" b ON b.id = s."bookingId" WHERE s.status <> b.status`;
+  expect(row?.count).toBe(0n);
+});
 afterAll(disconnectTestPrisma);
 
 type App = ReturnType<typeof buildTestApp>;
@@ -36,11 +42,8 @@ async function scenario() {
   return { requester, manager, otherManager, admin, coordination, otherCoordination, resource, otherResource };
 }
 
-const body = (resourceId: string, startsAt: Date, endsAt: Date) => ({
-  resourceId,
-  startsAt: startsAt.toISOString(),
-  endsAt: endsAt.toISOString(),
-});
+const iso = (day: { startsAt: Date; endsAt: Date }) => ({ startsAt: day.startsAt.toISOString(), endsAt: day.endsAt.toISOString() });
+const body = (resourceId: string, startsAt: Date, endsAt: Date) => ({ resourceId, days: [iso({ startsAt, endsAt })] });
 const status = (id: string) => prisma.booking.findUniqueOrThrow({ where: { id } });
 
 describe("POST /api/bookings", () => {
@@ -138,8 +141,12 @@ describe("cancel (requester)", () => {
   it("answers 409 for started, rejected and canceled bookings", async () => {
     const { requester, resource } = await scenario();
     const { call } = await clientFor(requester.id);
-    const started = await prisma.booking.create({
-      data: { resourceId: resource.id, userId: requester.id, status: "APPROVED", startsAt: new Date(Date.now() - hour), endsAt: new Date(Date.now() + hour) },
+    const started = await createBooking(prisma, {
+      resourceId: resource.id,
+      userId: requester.id,
+      status: "APPROVED",
+      startsAt: new Date(Date.now() - hour),
+      endsAt: new Date(Date.now() + hour),
     });
     const rejected = await createBooking(prisma, { resourceId: resource.id, userId: requester.id, status: "REJECTED" });
     const canceled = await createBooking(prisma, { resourceId: resource.id, userId: requester.id, status: "CANCELED" });
@@ -185,8 +192,11 @@ describe("approve, reject and manager-cancel", () => {
 
   it("approves a PENDING booking whose time has passed", async () => {
     const { requester, manager, resource } = await scenario();
-    const past = await prisma.booking.create({
-      data: { resourceId: resource.id, userId: requester.id, startsAt: new Date(Date.now() - 3 * hour), endsAt: new Date(Date.now() - 2 * hour) },
+    const past = await createBooking(prisma, {
+      resourceId: resource.id,
+      userId: requester.id,
+      startsAt: new Date(Date.now() - 3 * hour),
+      endsAt: new Date(Date.now() - 2 * hour),
     });
     const res = await (await clientFor(manager.id)).call("POST", `${base}/${past.id}/approve`);
     expect(res.statusCode).toBe(200);
@@ -269,11 +279,18 @@ describe("GET /api/bookings/mine and /review", () => {
     const { requester, manager, otherManager, admin, resource, otherResource } = await scenario();
     const approved = await createBooking(prisma, { resourceId: resource.id, userId: requester.id, status: "APPROVED" });
     const pending = await createBooking(prisma, { resourceId: resource.id, userId: requester.id });
-    const pastPending = await prisma.booking.create({
-      data: { resourceId: resource.id, userId: requester.id, startsAt: new Date(Date.now() - 3 * hour), endsAt: new Date(Date.now() - 2 * hour) },
+    const pastPending = await createBooking(prisma, {
+      resourceId: resource.id,
+      userId: requester.id,
+      startsAt: new Date(Date.now() - 3 * hour),
+      endsAt: new Date(Date.now() - 2 * hour),
     });
-    await prisma.booking.create({
-      data: { resourceId: resource.id, userId: requester.id, status: "APPROVED", startsAt: new Date(Date.now() - 6 * hour), endsAt: new Date(Date.now() - 5 * hour) },
+    await createBooking(prisma, {
+      resourceId: resource.id,
+      userId: requester.id,
+      status: "APPROVED",
+      startsAt: new Date(Date.now() - 6 * hour),
+      endsAt: new Date(Date.now() - 5 * hour),
     });
     await createBooking(prisma, { resourceId: resource.id, userId: requester.id, status: "REJECTED" });
     const foreign = await createBooking(prisma, { resourceId: otherResource.id, userId: requester.id });
@@ -356,12 +373,205 @@ describe("audit logs", () => {
 
     const logs = lines.flatMap((line) => line.split("\n").filter(Boolean)).map((line) => JSON.parse(line));
     const events = (name: string) => logs.filter((log) => log.event === name);
-    expect(events("booking.requested")).toMatchObject([{ bookingId: created.id, resourceId: resource.id, by: "requester", userId: requester.id }]);
+    expect(events("booking.requested")).toMatchObject([
+      { bookingId: created.id, resourceId: resource.id, by: "requester", userId: requester.id, daysCount: 1 },
+    ]);
+    expect(events("booking.requested")[0]).not.toHaveProperty("days");
     expect(events("booking.rejected")).toMatchObject([{ bookingId: created.id, by: "manager", userId: manager.id }]);
     expect(events("authz.denied")).toMatchObject([{ bookingId: created.id }]);
     const text = lines.join("");
     expect(text).not.toContain("Motivo confidencial");
     expect(text).not.toContain("secreto@ufpe.br");
     expect(text).not.toContain("Solicitante Secreto");
+  });
+});
+
+// Days are local days of Recife (UTC-3): local midnight of day `offset` is 03:00 UTC.
+function recifeDays() {
+  const now = new Date();
+  const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 10, 3);
+  const at = (dayOffset: number, hour: number) => new Date(midnight + (dayOffset * 24 + hour) * hour_ms);
+  const day = (dayOffset: number, from = 8, to = 10) => ({ startsAt: at(dayOffset, from), endsAt: at(dayOffset, to) });
+  const monthOf = (date: Date) => date.toISOString().slice(0, 7);
+  const key = (dayOffset: number) => at(dayOffset, 12).toISOString().slice(0, 10);
+  return { at, day, monthOf, key };
+}
+const hour_ms = 60 * 60 * 1000;
+
+describe("requests with several days", () => {
+  it("accepts Monday 22:00-24:00 plus Tuesday 00:00-01:00, with 2 slots and 2 agenda items", async () => {
+    const { requester, resource } = await scenario();
+    const { at, monthOf } = recifeDays();
+    const days = [
+      { startsAt: at(0, 22), endsAt: at(0, 24) },
+      { startsAt: at(1, 0), endsAt: at(1, 1) },
+    ];
+    const { call } = await clientFor(requester.id);
+    const res = await call("POST", base, { resourceId: resource.id, days: days.map(iso) });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ status: "PENDING", startsAt: days[0]!.startsAt.toISOString(), endsAt: days[1]!.endsAt.toISOString(), days: days.map(iso) });
+    expect(await prisma.bookingSlot.count({ where: { bookingId: res.json().id, status: "PENDING" } })).toBe(2);
+
+    const agenda = await call("GET", `/api/resources/${resource.id}/bookings?month=${monthOf(days[0]!.startsAt)}`);
+    expect(agenda.json()).toEqual(days.map((day) => ({ ...iso(day), status: "PENDING" })));
+  });
+
+  it("answers a one-day request with days of one item", async () => {
+    const { requester, resource } = await scenario();
+    const { startsAt, endsAt } = futurePeriod();
+    const res = await (await clientFor(requester.id)).call("POST", base, body(resource.id, startsAt, endsAt));
+    expect(res.statusCode).toBe(201);
+    expect(res.json().days).toEqual([iso({ startsAt, endsAt })]);
+  });
+
+  it.each([
+    ["days that are not consecutive", (r: ReturnType<typeof recifeDays>) => [r.day(0), r.day(2)], 1],
+    ["a day that ends after its own day", (r: ReturnType<typeof recifeDays>) => [{ startsAt: r.at(0, 22), endsAt: r.at(1, 1) }], 0],
+    ["a day with end before start", (r: ReturnType<typeof recifeDays>) => [r.day(0, 10, 8)], 0],
+    ["a day with end equal to start", (r: ReturnType<typeof recifeDays>) => [r.day(0, 10, 10)], 0],
+    ["a first start in the past", () => [{ startsAt: new Date(Date.now() - hour_ms), endsAt: new Date(Date.now() + hour_ms) }], 0],
+    ["days out of order", (r: ReturnType<typeof recifeDays>) => [r.day(1), r.day(0)], 1],
+  ] as const)("refuses %s with 400 and the day index", async (_name, build, dayIndex) => {
+    const { requester, resource } = await scenario();
+    const res = await (await clientFor(requester.id)).call("POST", base, { resourceId: resource.id, days: build(recifeDays()).map(iso) });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ code: "BOOKING_INVALID_PERIOD", details: { dayIndex } });
+    expect(Object.keys(res.json().details)).toEqual(["dayIndex"]);
+    expect(await prisma.booking.count()).toBe(0);
+  });
+
+  it("refuses 0 and 32 days and the old single-period body before touching the database", async () => {
+    const { requester, resource } = await scenario();
+    const { call } = await clientFor(requester.id);
+    const r = recifeDays();
+    const thirtyTwo = Array.from({ length: 32 }, (_, index) => iso(r.day(index)));
+    for (const payload of [
+      { resourceId: resource.id, days: [] },
+      { resourceId: resource.id, days: thirtyTwo },
+      { resourceId: resource.id, startsAt: r.at(0, 8).toISOString(), endsAt: r.at(0, 10).toISOString() },
+      { resourceId: resource.id, days: [{ ...iso(r.day(0)), status: "APPROVED" }] },
+      { resourceId: resource.id, days: [{ ...iso(r.day(0)), resourceId: "outra" }] },
+      { resourceId: resource.id, days: [iso(r.day(0))], status: "APPROVED" },
+    ]) {
+      const res = await call("POST", base, payload);
+      expect(res.statusCode).toBe(400);
+      expect(res.json().code).toBe("VALIDATION_ERROR");
+    }
+    expect(await prisma.booking.count()).toBe(0);
+  });
+
+  it("accepts 31 days", async () => {
+    const { requester, resource } = await scenario();
+    const r = recifeDays();
+    const days = Array.from({ length: 31 }, (_, index) => iso(r.day(index)));
+    const res = await (await clientFor(requester.id)).call("POST", base, { resourceId: resource.id, days });
+    expect(res.statusCode).toBe(201);
+    expect(await prisma.bookingSlot.count()).toBe(31);
+  });
+
+  it("judges the day by the instant, not by the offset the client wrote", async () => {
+    const { requester, resource } = await scenario();
+    const { call } = await clientFor(requester.id);
+    // Same local day in Recife (11/03, 05:00-07:00) written with an offset of -12:00.
+    const sameDay = await call("POST", base, {
+      resourceId: resource.id,
+      days: [{ startsAt: "2031-03-10T20:00:00-12:00", endsAt: "2031-03-10T22:00:00-12:00" }],
+    });
+    expect(sameDay.statusCode).toBe(201);
+    // Looks like one day with +14:00, but in Recife it spans 09/03 17:00 to 10/03 06:00.
+    const spanning = await call("POST", base, {
+      resourceId: resource.id,
+      days: [{ startsAt: "2031-03-10T10:00:00+14:00", endsAt: "2031-03-10T23:00:00+14:00" }],
+    });
+    expect(spanning.statusCode).toBe(400);
+    expect(spanning.json().details).toEqual({ dayIndex: 0 });
+  });
+
+  it.each([0, 1, 2])("answers 409 with the conflicting day when day %i is taken, and creates nothing", async (taken) => {
+    const { requester, manager, resource } = await scenario();
+    const r = recifeDays();
+    await createBooking(prisma, { resourceId: resource.id, userId: manager.id, ...r.day(taken, 9, 11) });
+    const before = { bookings: await prisma.booking.count(), slots: await prisma.bookingSlot.count() };
+
+    const res = await (await clientFor(requester.id)).call("POST", base, { resourceId: resource.id, days: [r.day(0), r.day(1), r.day(2)].map(iso) });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ code: "BOOKING_CONFLICT", message: expect.any(String), details: { day: r.key(taken) } });
+    expect({ bookings: await prisma.booking.count(), slots: await prisma.bookingSlot.count() }).toEqual(before);
+  });
+
+  it("lets exactly one of two simultaneous requests with a shared day win, with no orphan rows", async () => {
+    const { requester, manager, resource } = await scenario();
+    const r = recifeDays();
+    const results = await Promise.all([
+      (await clientFor(requester.id)).call("POST", base, { resourceId: resource.id, days: [r.day(0), r.day(1)].map(iso) }),
+      (await clientFor(manager.id)).call("POST", base, { resourceId: resource.id, days: [r.day(1), r.day(2)].map(iso) }),
+    ]);
+    expect(results.map((res) => res.statusCode).sort()).toEqual([201, 409]);
+    expect(results.find((res) => res.statusCode === 409)?.json().code).toBe("BOOKING_CONFLICT");
+    expect(await prisma.booking.count()).toBe(1);
+    expect(await prisma.bookingSlot.count()).toBe(2);
+  });
+
+  it("approves, rejects and cancels the whole request, freeing the days again", async () => {
+    const { requester, manager, resource } = await scenario();
+    const r = recifeDays();
+    const days = [r.day(0), r.day(1)];
+    const create = async () => (await (await clientFor(requester.id)).call("POST", base, { resourceId: resource.id, days: days.map(iso) }));
+    const slotStatuses = async (id: string) => (await prisma.bookingSlot.findMany({ where: { bookingId: id } })).map((slot) => slot.status);
+    const manage = await clientFor(manager.id);
+
+    const first = (await create()).json();
+    expect((await manage.call("POST", `${base}/${first.id}/approve`)).statusCode).toBe(200);
+    expect(await slotStatuses(first.id)).toEqual(["APPROVED", "APPROVED"]);
+    expect((await create()).statusCode).toBe(409);
+
+    expect((await (await clientFor(requester.id)).call("POST", `${base}/${first.id}/cancel`)).statusCode).toBe(200);
+    expect(await slotStatuses(first.id)).toEqual(["CANCELED", "CANCELED"]);
+
+    const second = (await create()).json();
+    expect(second.id).not.toBe(first.id);
+    expect((await manage.call("POST", `${base}/${second.id}/reject`, { reason: "Sem sala" })).statusCode).toBe(200);
+    expect(await slotStatuses(second.id)).toEqual(["REJECTED", "REJECTED"]);
+
+    const third = (await create()).json();
+    expect((await manage.call("POST", `${base}/${third.id}/manager-cancel`)).statusCode).toBe(200);
+    expect(await slotStatuses(third.id)).toEqual(["CANCELED", "CANCELED"]);
+  });
+
+  it("cannot cancel once the first day has started, even with later days ahead", async () => {
+    const { requester, resource } = await scenario();
+    const r = recifeDays();
+    const started = await createBookingWithDays(prisma, {
+      resourceId: resource.id,
+      userId: requester.id,
+      status: "APPROVED",
+      days: [{ startsAt: new Date(Date.now() - hour_ms), endsAt: new Date(Date.now() + hour_ms) }, r.day(5)],
+    });
+    const res = await (await clientFor(requester.id)).call("POST", `${base}/${started.id}/cancel`);
+    expect([res.statusCode, res.json().code]).toEqual([409, "BOOKING_NOT_CANCELABLE"]);
+  });
+
+  it("returns the days in mine and review, without slot ids", async () => {
+    const { requester, manager, resource } = await scenario();
+    const r = recifeDays();
+    const days = [r.day(0), r.day(1)];
+    await createBookingWithDays(prisma, { resourceId: resource.id, userId: requester.id, days });
+    const mine = (await (await clientFor(requester.id)).call("GET", `${base}/mine`)).json();
+    const review = (await (await clientFor(manager.id)).call("GET", `${base}/review`)).json();
+    for (const list of [mine, review]) {
+      expect(list[0].days).toEqual(days.map(iso));
+      expect(list[0].startsAt).toBe(days[0]!.startsAt.toISOString());
+      expect(list[0].endsAt).toBe(days[1]!.endsAt.toISOString());
+      expect(JSON.stringify(list)).not.toMatch(/"slots?"|bookingId/);
+    }
+  });
+
+  it("a booking with two days appears once per day in the agenda, without ids", async () => {
+    const { requester, resource } = await scenario();
+    const r = recifeDays();
+    await createBookingWithDays(prisma, { resourceId: resource.id, userId: requester.id, days: [r.day(0), r.day(1)] });
+    const agenda = await (await clientFor(requester.id)).call("GET", `/api/resources/${resource.id}/bookings?month=${r.monthOf(r.at(0, 8))}`);
+    expect(agenda.json()).toHaveLength(2);
+    for (const item of agenda.json()) expect(Object.keys(item).sort()).toEqual(["endsAt", "startsAt", "status"]);
   });
 });

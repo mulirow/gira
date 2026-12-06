@@ -10,7 +10,8 @@ import type {
 } from "../domain/booking.js";
 import type { Outcome } from "../domain/outcome.js";
 import type { UserStore } from "../domain/user.js";
-import { DomainError } from "../lib/errors.js";
+import { validateBookingDays } from "../domain/booking-days.js";
+import { DomainError, type DomainErrorDetails } from "../lib/errors.js";
 import {
   assertCoordinationManager,
   type Actor,
@@ -47,7 +48,8 @@ const ERRORS = {
   INVALID_PERIOD: {
     code: "BOOKING_INVALID_PERIOD",
     status: 400,
-    message: "O período deve começar no futuro e terminar depois do início.",
+    message:
+      "Os dias devem ser consecutivos, cada um com início e término no mesmo dia, começando no futuro.",
   },
   NOT_PENDING: {
     code: "BOOKING_NOT_PENDING",
@@ -63,9 +65,9 @@ const ERRORS = {
 
 type Reason = keyof typeof ERRORS;
 
-function domainError(reason: Reason): DomainError {
+function domainError(reason: Reason, details?: DomainErrorDetails): DomainError {
   const { code, status, message } = ERRORS[reason];
-  return new DomainError(code, status, message);
+  return new DomainError(code, status, message, details ? { details } : undefined);
 }
 
 function unwrap<T>(
@@ -85,12 +87,16 @@ export async function requestBooking(
   actor: Actor,
   input: BookingRequest,
 ): Promise<BookingView> {
-  if (input.startsAt <= deps.now() || input.endsAt <= input.startsAt)
-    throw domainError("INVALID_PERIOD");
-  return unwrap(
-    await deps.bookings.create({ ...input, userId: actor.userId }),
-    "CONFLICT",
-  );
+  const days = validateBookingDays(input.days, deps.now());
+  if (!days.ok) throw domainError("INVALID_PERIOD", { dayIndex: days.dayIndex });
+
+  const outcome = await deps.bookings.create({
+    resourceId: input.resourceId,
+    days: days.value,
+    userId: actor.userId,
+  });
+  if (!outcome.ok && outcome.reason === "CONFLICT") throw domainError("CONFLICT", { day: outcome.day });
+  return unwrap(outcome, "CONFLICT");
 }
 
 export function listMyBookings(
