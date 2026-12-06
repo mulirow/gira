@@ -2,10 +2,11 @@
   "name": "gira",
   "version": "0.1.0",
   "overrides": {
-    "minimatch": "^11.0.3"
+    "minimatch": "^11.0.3",
+    "openapi-typescript": { "typescript": "$typescript" }
   },
   "private": true,
-  "workspaces": ["backend"],
+  "workspaces": ["backend", "frontend"],
   "engines": {
     "node": "^22.13.0 || >=24.0.0"
   },

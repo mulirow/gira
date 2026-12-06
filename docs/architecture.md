@@ -72,3 +72,4 @@ Registradas pelo papel da Segurança; não são decisões.
 - `npm audit`: cross-spawn, minimatch e effect (dev/CLI; Humano).
 - Limite de 10/min por IP × NAT do campus (recalibrar na TASK-012).
 - Reservas sem rate limit nem limite de duração/antecedência: um usuário logado bloqueia salas por anos com PENDING (a constraint conta PENDING). Decisão do Humano: limite por `userId` em POST /api/bookings e teto de PENDING ativas/duração (alto; TASK-006).
+- CSP do frontend (TASK-010): `default-src 'self'`, sem inline nem CDN; `img-src 'self' https://lh3.googleusercontent.com` (avatar do Google, servido com `referrerPolicy="no-referrer"`); `connect-src 'self'`; `frame-ancestors 'none'`.
