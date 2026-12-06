@@ -3,6 +3,7 @@ import Fastify from "fastify";
 import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from "fastify-type-provider-zod";
 import type { Env } from "./config/env.js";
 import { createAdminCoordinationsController } from "./controllers/admin-coordinations-controller.js";
+import { createBookingsController } from "./controllers/bookings-controller.js";
 import { createResourcesController } from "./controllers/resources-controller.js";
 import { createHealthController } from "./controllers/health-controller.js";
 import { createMeController } from "./controllers/me-controller.js";
@@ -11,12 +12,14 @@ import { registerAuth } from "./plugins/auth.js";
 import { buildLoggerOptions, genRequestId, serializeRequest } from "./lib/logger.js";
 import { handleFrameworkError, registerErrorHandler } from "./plugins/error-handler.js";
 import { registerOpenapi } from "./plugins/openapi.js";
+import { createBookingRepository } from "./repositories/booking-repository.js";
 import { createCoordinationRepository } from "./repositories/coordination-repository.js";
 import { createHealthRepository } from "./repositories/health-repository.js";
 import type { PrismaClient } from "./repositories/prisma-client.js";
 import { createResourceRepository } from "./repositories/resource-repository.js";
 import { createUserRepository } from "./repositories/user-repository.js";
 import { adminCoordinationsRoutes } from "./routes/admin-coordinations.js";
+import { bookingsRoutes } from "./routes/bookings.js";
 import { resourcesRoutes } from "./routes/resources.js";
 import { healthRoutes } from "./routes/health.js";
 import { meRoutes } from "./routes/me.js";
@@ -79,6 +82,13 @@ export function buildApp(env: Env, deps: AppDeps) {
   });
   typedApp.register(resourcesRoutes, {
     controller: createResourcesController({ resources: createResourceRepository(deps.prisma), users: userRepository }),
+  });
+  typedApp.register(bookingsRoutes, {
+    controller: createBookingsController({
+      bookings: createBookingRepository(deps.prisma),
+      users: userRepository,
+      now: () => new Date(),
+    }),
   });
   typedApp.register(healthRoutes, { controller: createHealthController(createHealthRepository(deps.prisma)) });
   return typedApp;
