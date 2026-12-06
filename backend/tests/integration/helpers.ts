@@ -1,4 +1,5 @@
 import type { Writable } from "node:stream";
+import type { Mailer, MailMessage } from "../../src/domain/mail.js";
 import { buildApp } from "../../src/app.js";
 import type { Env } from "../../src/config/env.js";
 import type { PrismaClient } from "../../src/repositories/prisma-client.js";
@@ -24,12 +25,29 @@ export const testEnv: Env = {
   MAIL_FROM: "Gira <nao-responda@gira.local>",
 };
 
+// Keeps every message instead of sending it.
+export interface FakeMailer extends Mailer {
+  messages: MailMessage[];
+}
+
+export function createFakeMailer(): FakeMailer {
+  const messages: MailMessage[] = [];
+  return {
+    messages,
+    async send(message) {
+      messages.push(message);
+      return { messageId: `<fake-${messages.length}@gira.test>` };
+    },
+  };
+}
+
 interface TestAppOptions {
   env?: Env;
+  mailer?: Mailer;
   prisma?: PrismaClient;
   logStream?: Writable;
 }
 
-export function buildTestApp({ env = testEnv, prisma = getTestPrisma(), logStream }: TestAppOptions = {}) {
-  return buildApp(env, { prisma, logStream });
+export function buildTestApp({ env = testEnv, prisma = getTestPrisma(), mailer = createFakeMailer(), logStream }: TestAppOptions = {}) {
+  return buildApp(env, { prisma, mailer, logStream });
 }

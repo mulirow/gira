@@ -1,15 +1,19 @@
 export const INSTITUTIONAL_DOMAINS: readonly string[] = ["ufpe.br", "cin.ufpe.br"];
 
-// Returns the trimmed, lowercase e-mail, or null when the account may not use Gira.
+// Returns the trimmed, lowercase e-mail when its domain is institutional, otherwise null.
 // The domain is the part after the last "@" and must match exactly (no endsWith).
-export function normalizeInstitutionalEmail(email: string, emailVerified: boolean): string | null {
-  if (!emailVerified) return null;
-
+// It says nothing about verification: callers that need a verified e-mail use normalizeInstitutionalEmail.
+export function normalizeInstitutionalDomainEmail(email: string): string | null {
   const normalized = email.trim().toLowerCase();
   const at = normalized.lastIndexOf("@");
   if (at < 1) return null;
 
   return INSTITUTIONAL_DOMAINS.includes(normalized.slice(at + 1)) ? normalized : null;
+}
+
+// Same as above, and the e-mail must also be verified by its provider.
+export function normalizeInstitutionalEmail(email: string, emailVerified: boolean): string | null {
+  return emailVerified ? normalizeInstitutionalDomainEmail(email) : null;
 }
 
 // `hd` is the Google Workspace domain claim of the id_token.

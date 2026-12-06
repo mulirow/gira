@@ -1,29 +1,174 @@
 import { APIError, betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { createAuthMiddleware, isAPIError } from "better-auth/api";
+import { verifyJWT } from "better-auth/crypto";
 import type { Env } from "../config/env.js";
-import { isInstitutionalHostedDomain, normalizeInstitutionalEmail } from "../policies/institutional-account-policy.js";
+import type { Mailer, MailMessage } from "../domain/mail.js";
+import {
+  isInstitutionalHostedDomain,
+  normalizeInstitutionalDomainEmail,
+  normalizeInstitutionalEmail,
+} from "../policies/institutional-account-policy.js";
 import type { PrismaClient } from "../repositories/prisma-client.js";
+import { buildExistingAccountEmail, buildVerificationEmail, VERIFICATION_VALIDITY_SECONDS } from "./auth-emails.js";
 
 type AuthLogLevel = "debug" | "info" | "warn" | "error";
 export type AuthLog = Record<AuthLogLevel, (obj: object, msg: string) => void>;
 
 const REFUSED_MESSAGE = "Conta não autorizada.";
+const INVALID_DATA_MESSAGE = "Dados inválidos.";
 const LOGIN_RATE_LIMIT = { window: 60, max: 10 };
+const MIN_PASSWORD_LENGTH = 12;
+const MAX_PASSWORD_LENGTH = 128;
+const MIN_NAME_LENGTH = 2;
+const MAX_NAME_LENGTH = 100;
+const MAIL_THROTTLE_WINDOW_MS = 10 * 60 * 1000;
+const MAIL_THROTTLE_MAX = 3;
+const MAIL_THROTTLE_PRUNE_SIZE = 1000;
+const SIGN_IN_FAILURE_MAX = 10;
+const SIGN_IN_FAILURE_WINDOW_MS = 15 * 60 * 1000;
+const TOO_MANY_ATTEMPTS_MESSAGE = "Muitas tentativas. Tente novamente mais tarde.";
+const DEFAULT_CALLBACK = "/login?verified=1";
+const INVALID_LINK_ERROR = "INVALID_TOKEN";
+const CALLBACK_PATHS = ["/sign-up/email", "/sign-in/email", "/send-verification-email"];
 
 // Never include the e-mail in the refusal message.
 function refuseAccount(): never {
   throw new APIError("FORBIDDEN", { message: REFUSED_MESSAGE });
 }
 
+function badRequest(): never {
+  throw new APIError("BAD_REQUEST", { message: INVALID_DATA_MESSAGE });
+}
+
+// The callbackURL must stay inside the frontend: a single-slash path, no scheme, host or backslash.
+function isRelativeCallback(value: unknown): boolean {
+  return typeof value === "string" && /^\/(?![/\\])[^\u0000-\u001f\\]*$/.test(value);
+}
+
+// E-mail of a verification token that we signed and that has not expired. The signature must be checked
+// first: trusting a forged payload would let anyone ask "is this e-mail a verified account?" (a 302 for
+// verified e-mails versus better-auth's 401 for a bad token). Forged or expired tokens go on to better-auth.
+async function emailInSignedToken(token: unknown, secret: string): Promise<string | null> {
+  if (typeof token !== "string") return null;
+  const payload: unknown = await verifyJWT(token, secret);
+  return isRecord(payload) && typeof payload.email === "string" ? payload.email : null;
+}
+
+function withError(callbackURL: string, code: string): string {
+  return `${callbackURL}${callbackURL.includes("?") ? "&" : "?"}error=${code}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+// Refuses bad sign-up data with 400 before better-auth runs: a 403 from the user-create hook would
+// be turned into the generic "already exists" answer, and the caller would never learn why.
+function validateSignUpBody(body: Record<string, unknown>): void {
+  const { name, email, password } = body;
+  if (typeof email !== "string" || normalizeInstitutionalDomainEmail(email) === null) badRequest();
+  // Same rule as singleLineTextSchema: no control or invisible characters (line breaks, RLO, zero-width).
+  if (typeof name !== "string" || /[\p{Cc}\p{Cf}]/u.test(name)) badRequest();
+  const nameLength = name.trim().length;
+  if (nameLength < MIN_NAME_LENGTH || nameLength > MAX_NAME_LENGTH) badRequest();
+  if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) badRequest();
+}
+
+// At most MAIL_THROTTLE_MAX messages per recipient in the window, so the endpoints cannot be used to flood one inbox.
+function createRecipientThrottle(now: () => number) {
+  const sent = new Map<string, number[]>();
+  return (recipient: string, kind: string): boolean => {
+    const at = now();
+    if (sent.size > MAIL_THROTTLE_PRUNE_SIZE) {
+      for (const [key, times] of sent) if (times.every((time) => at - time >= MAIL_THROTTLE_WINDOW_MS)) sent.delete(key);
+    }
+    const key = `${kind}:${recipient.toLowerCase()}`;
+    const recent = (sent.get(key) ?? []).filter((time) => at - time < MAIL_THROTTLE_WINDOW_MS);
+    if (recent.length >= MAIL_THROTTLE_MAX) return false;
+    sent.set(key, [...recent, at]);
+    return true;
+  };
+}
+
+// Failed password attempts per e-mail, so rotating IPs does not help guessing one account. The key is the
+// submitted address, whether or not it has an account, and the refusal is identical for both.
+function createSignInFailureLimiter(now: () => number) {
+  const failures = new Map<string, number[]>();
+  const recent = (key: string) => (failures.get(key) ?? []).filter((time) => now() - time < SIGN_IN_FAILURE_WINDOW_MS);
+  return {
+    isBlocked: (key: string) => recent(key).length >= SIGN_IN_FAILURE_MAX,
+    recordFailure(key: string) {
+      if (failures.size > MAIL_THROTTLE_PRUNE_SIZE) {
+        for (const known of failures.keys()) if (recent(known).length === 0) failures.delete(known);
+      }
+      failures.set(key, [...recent(key), now()]);
+    },
+    clear: (key: string) => failures.delete(key),
+  };
+}
+
+function signInKey(body: unknown): string | null {
+  return isRecord(body) && typeof body.email === "string" ? body.email.trim().toLowerCase() : null;
+}
+
+function userIdOf(returned: unknown): string | null {
+  if (!isRecord(returned) || !isRecord(returned.user)) return null;
+  return typeof returned.user.id === "string" ? returned.user.id : null;
+}
+
+// Fire and forget: the response time must not depend on SMTP or on whether the account exists.
+function sendInBackground(mailer: Mailer, message: MailMessage, event: string, log?: AuthLog): void {
+  mailer.send(message).then(
+    () => log?.info({ event }, "auth mail sent"),
+    () => log?.error({ event: "mail.failed", kind: event }, "auth mail failed"),
+  );
+}
+
+// A password account whose e-mail was never verified may belong to an attacker who typed the victim's address.
+// When the real owner arrives through Google, that password must never become valid: delete the credential,
+// replace the name and image with the ones from Google, and revoke every session, before the accounts are linked.
+async function discardUnverifiedPasswordAccount(prisma: PrismaClient, email: string, profile: { name?: string; picture?: string }) {
+  const user = await prisma.user.findUnique({ where: { email }, select: { id: true, emailVerified: true } });
+  if (user === null || user.emailVerified) return;
+  await prisma.$transaction([
+    prisma.account.deleteMany({ where: { userId: user.id, providerId: "credential" } }),
+    prisma.session.deleteMany({ where: { userId: user.id } }),
+    prisma.user.update({ where: { id: user.id }, data: { name: profile.name?.trim() || "Usuário", image: profile.picture ?? null } }),
+  ]);
+}
+
 // This is the only place besides repositories/ that receives the Prisma client (better-auth needs it).
-export function createAuth(env: Env, prisma: PrismaClient, log?: AuthLog) {
+export function createAuth(env: Env, prisma: PrismaClient, mailer: Mailer, log?: AuthLog, now: () => number = Date.now) {
+  const mayMail = createRecipientThrottle(now);
+  const signInFailures = createSignInFailureLimiter(now);
   return betterAuth({
     baseURL: env.BETTER_AUTH_URL,
     basePath: "/api/auth",
     secret: env.BETTER_AUTH_SECRET,
     trustedOrigins: [new URL(env.FRONTEND_URL).origin],
     database: prismaAdapter(prisma, { provider: "postgresql" }),
-    emailAndPassword: { enabled: false },
+    emailAndPassword: {
+      enabled: true,
+      requireEmailVerification: true,
+      minPasswordLength: MIN_PASSWORD_LENGTH,
+      maxPasswordLength: MAX_PASSWORD_LENGTH,
+      autoSignIn: false,
+      // Existing e-mail: nothing changes; the owner is told, so the answer is the same as for a new account.
+      onExistingUserSignUp: async ({ user }) => {
+        if (mayMail(user.email, "exists")) sendInBackground(mailer, buildExistingAccountEmail({ to: user.email, name: user.name }), "auth.existing_account_notice", log);
+      },
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      sendOnSignIn: true,
+      autoSignInAfterVerification: false,
+      expiresIn: VERIFICATION_VALIDITY_SECONDS,
+      sendVerificationEmail: async ({ user, url }) => {
+        if (!mayMail(user.email, "verify")) return;
+        sendInBackground(mailer, buildVerificationEmail({ to: user.email, name: user.name, url }), "auth.verification_sent", log);
+      },
+    },
     socialProviders: {
       google: {
         clientId: env.GOOGLE_CLIENT_ID,
@@ -35,16 +180,22 @@ export function createAuth(env: Env, prisma: PrismaClient, log?: AuthLog) {
         // A refused profile gets no e-mail: better-auth then redirects to errorCallbackURL
         // (error=email_not_found) without creating a user, account or session. Throwing here would
         // answer 403 instead of redirecting.
-        mapProfileToUser: (profile) => {
+        mapProfileToUser: async (profile) => {
           const email = normalizeInstitutionalEmail(profile.email, profile.email_verified);
           if (email === null || !isInstitutionalHostedDomain(profile.hd)) return { email: null };
+          await discardUnverifiedPasswordAccount(prisma, email, profile);
           return { email };
         },
       },
     },
     // Google access/refresh tokens are stored encrypted (a leaked database dump cannot be replayed);
     // the id_token is not stored at all (see databaseHooks.account below).
-    account: { accountLinking: { enabled: false }, encryptOAuthTokens: true },
+    account: {
+      // Google proves the e-mail, so it links to the password account of the same e-mail (see discardUnverifiedPasswordAccount).
+      // requireLocalEmailVerified is off because the unverified password account is discarded first, and Google's e-mail is verified.
+      accountLinking: { enabled: true, trustedProviders: ["google"], allowDifferentEmails: false, requireLocalEmailVerified: false },
+      encryptOAuthTokens: true,
+    },
     user: {
       additionalFields: {
         isAdmin: { type: "boolean", required: false, defaultValue: false, input: false },
@@ -59,10 +210,17 @@ export function createAuth(env: Env, prisma: PrismaClient, log?: AuthLog) {
       },
       user: {
         create: {
-          before: async (user) => {
-            const email = normalizeInstitutionalEmail(user.email, user.emailVerified);
+          // Only the domain is checked here: password accounts start unverified. Google's verified e-mail
+          // and `hd` are required in mapProfileToUser.
+          before: async (user, context) => {
+            const email = normalizeInstitutionalDomainEmail(user.email);
             if (email === null) refuseAccount();
-            return { data: { ...user, email } };
+            const fromSignUp = context?.path === "/sign-up/email";
+            // The sign-up form accepts no image; the name is stored trimmed.
+            return { data: { ...user, email, ...(fromSignUp ? { image: null, name: user.name.trim() } : {}) } };
+          },
+          after: async (user) => {
+            log?.info({ event: "auth.signed_up", userId: user.id }, "user created");
           },
         },
       },
@@ -77,7 +235,68 @@ export function createAuth(env: Env, prisma: PrismaClient, log?: AuthLog) {
       "/get-access-token",
       "/refresh-token",
       "/account-info",
+      "/forget-password",
+      "/request-password-reset",
+      // Not used by Gira: session tokens in a response body, or ways to change a session or account.
+      "/verify-password",
+      "/update-session",
+      "/delete-user/callback",
+      "/list-sessions",
+      "/revoke-session",
+      "/revoke-sessions",
+      "/revoke-other-sessions",
+      "/list-accounts",
+      "/reset-password",
     ],
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        // disabledPaths compares the concrete path, so the parameterized reset link needs its own refusal.
+        if (ctx.path === "/reset-password/:token") throw new APIError("NOT_FOUND");
+        const body: unknown = ctx.body;
+        if (CALLBACK_PATHS.includes(ctx.path) && isRecord(body) && body.callbackURL !== undefined && !isRelativeCallback(body.callbackURL)) {
+          badRequest();
+        }
+        // A link whose e-mail is already verified was used before: answer with the error, never a silent success.
+        if (ctx.path === "/verify-email") {
+          const email = await emailInSignedToken(ctx.query?.token, ctx.context.secret);
+          const user = email === null ? null : await ctx.context.internalAdapter.findUserByEmail(email);
+          if (user?.user.emailVerified) {
+            const callback: unknown = ctx.query?.callbackURL;
+            throw ctx.redirect(withError(isRelativeCallback(callback) ? String(callback) : DEFAULT_CALLBACK, INVALID_LINK_ERROR));
+          }
+        }
+        if (ctx.path === "/sign-in/email") {
+          const key = signInKey(body);
+          if (key !== null && signInFailures.isBlocked(key)) throw new APIError("TOO_MANY_REQUESTS", { message: TOO_MANY_ATTEMPTS_MESSAGE });
+        }
+        if (ctx.path === "/sign-up/email") {
+          if (!isRecord(body)) badRequest();
+          validateSignUpBody(body);
+        }
+        // Changing the password signs out every other device.
+        if (ctx.path === "/change-password" && isRecord(body)) {
+          return { context: { body: { ...body, revokeOtherSessions: true } } };
+        }
+        // The verification link always carries a relative callbackURL.
+        if (CALLBACK_PATHS.includes(ctx.path) && isRecord(body) && body.callbackURL === undefined) {
+          return { context: { body: { ...body, callbackURL: DEFAULT_CALLBACK } } };
+        }
+      }),
+      // Same body for a new and an existing e-mail: the answer never tells them apart.
+      after: createAuthMiddleware(async (ctx) => {
+        const returned: unknown = ctx.context.returned;
+        if (ctx.path === "/sign-in/email") {
+          const key = signInKey(ctx.body);
+          if (key === null) return;
+          if (!isAPIError(returned)) signInFailures.clear(key);
+          else if (returned.statusCode === 401) signInFailures.recordFailure(key);
+          return;
+        }
+        if (isAPIError(returned)) return;
+        if (ctx.path === "/change-password") log?.info({ event: "auth.password_changed", userId: userIdOf(returned) }, "password changed");
+        if (ctx.path === "/sign-up/email") return ctx.json({ status: true });
+      }),
+    },
     advanced: {
       // The Fastify bridge overwrites this header with request.ip; the client cannot choose it.
       ipAddress: { ipAddressHeaders: ["x-gira-client-ip"] },
@@ -91,6 +310,11 @@ export function createAuth(env: Env, prisma: PrismaClient, log?: AuthLog) {
       customRules: {
         "/sign-in/social": LOGIN_RATE_LIMIT,
         "/callback/*": LOGIN_RATE_LIMIT,
+        "/sign-in/email": LOGIN_RATE_LIMIT,
+        "/sign-up/email": { window: 600, max: 5 },
+        "/send-verification-email": { window: 600, max: 3 },
+        "/verify-email": LOGIN_RATE_LIMIT,
+        "/change-password": { window: 600, max: 5 },
       },
     },
     // Only the message is forwarded: `args` may carry user, e-mail or token data.

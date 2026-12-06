@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   isInstitutionalHostedDomain,
+  normalizeInstitutionalDomainEmail,
   normalizeInstitutionalEmail,
 } from "../../src/policies/institutional-account-policy.js";
 
@@ -48,6 +49,20 @@ describe("isInstitutionalHostedDomain", () => {
     "refuses %j",
     (hd) => {
       expect(isInstitutionalHostedDomain(hd)).toBe(false);
+    },
+  );
+});
+
+describe("normalizeInstitutionalDomainEmail", () => {
+  it("accepts the two domains without asking for verification, trimmed and lowercase", () => {
+    expect(normalizeInstitutionalDomainEmail("  Ana@UFPE.br ")).toBe("ana@ufpe.br");
+    expect(normalizeInstitutionalDomainEmail("ana@cin.ufpe.br")).toBe("ana@cin.ufpe.br");
+  });
+
+  it.each(["x@x.ufpe.br", "x@ufpe.br.evil.com", "x@ufpe.br.com", "x@evilufpe.br", "x@ufpe.br@evil.com", "ufpe.br", "@ufpe.br", ""])(
+    "refuses %j",
+    (email) => {
+      expect(normalizeInstitutionalDomainEmail(email)).toBeNull();
     },
   );
 });

@@ -8,6 +8,7 @@ import { createBookingsController } from "./controllers/bookings-controller.js";
 import { createResourcesController } from "./controllers/resources-controller.js";
 import { createHealthController } from "./controllers/health-controller.js";
 import { createMeController } from "./controllers/me-controller.js";
+import type { Mailer } from "./domain/mail.js";
 import { createAuth, type Auth } from "./lib/auth.js";
 import { registerAuth } from "./plugins/auth.js";
 import { buildLoggerOptions, genRequestId, serializeRequest } from "./lib/logger.js";
@@ -31,6 +32,8 @@ const BODY_LIMIT_BYTES = 64 * 1024;
 
 export interface AppDeps {
   prisma: PrismaClient;
+  /** Sends the auth e-mails (verification, "you already have an account"). */
+  mailer: Mailer;
   /** Test seam: a prepared better-auth instance. Defaults to createAuth(env, prisma). */
   auth?: Auth;
   /** Test seam: where pino writes. Defaults to stdout. */
@@ -65,7 +68,7 @@ export function buildApp(env: Env, deps: AppDeps) {
   registerOpenapi(app, env);
   const auth =
     deps.auth ??
-    createAuth(env, deps.prisma, {
+    createAuth(env, deps.prisma, deps.mailer, {
       debug: (obj, msg) => app.log.debug(obj, msg),
       info: (obj, msg) => app.log.info(obj, msg),
       warn: (obj, msg) => app.log.warn(obj, msg),

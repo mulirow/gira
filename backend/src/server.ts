@@ -1,5 +1,8 @@
+import { pino } from "pino";
 import { buildApp } from "./app.js";
 import { loadEnv, type Env } from "./config/env.js";
+import { buildLoggerOptions } from "./lib/logger.js";
+import { createSmtpMailer } from "./lib/smtp-mailer.js";
 import { createPrismaClient } from "./repositories/prisma-client.js";
 
 function loadEnvOrExit(): Env {
@@ -14,7 +17,8 @@ function loadEnvOrExit(): Env {
 async function main() {
   const env = loadEnvOrExit();
   const prisma = createPrismaClient(env.DATABASE_URL);
-  const app = buildApp(env, { prisma });
+  const mailer = createSmtpMailer(env, pino(buildLoggerOptions(env)));
+  const app = buildApp(env, { prisma, mailer });
 
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
     process.once(signal, () => {
