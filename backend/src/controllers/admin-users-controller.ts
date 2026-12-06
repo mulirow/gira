@@ -1,10 +1,11 @@
 import type { FastifyRequest } from "fastify";
+import type { Metrics } from "../lib/metrics.js";
 import { DomainError } from "../lib/errors.js";
 import { requireActor } from "../plugins/auth.js";
 import type { Actor } from "../policies/access-policy.js";
 import * as service from "../services/admin-service.js";
 
-export function createAdminUsersController(deps: service.AdminDeps) {
+export function createAdminUsersController(deps: service.AdminDeps, metrics: Pick<Metrics, "countAuthzDenied">) {
   // Audit of denials and refusals: ids only, never names, e-mails or the search text.
   async function run<T>(request: FastifyRequest, ids: { targetUserId?: string }, action: (actor: Actor) => Promise<T>): Promise<T> {
     const actor = requireActor(request);
@@ -12,6 +13,7 @@ export function createAdminUsersController(deps: service.AdminDeps) {
       return await action(actor);
     } catch (error) {
       if (error instanceof DomainError && error.code === "FORBIDDEN") {
+        metrics.countAuthzDenied();
         request.log.warn({ event: "authz.denied", route: request.routeOptions.url, ...ids }, "authz.denied");
       }
       if (error instanceof DomainError && error.code === "LAST_ADMIN") {

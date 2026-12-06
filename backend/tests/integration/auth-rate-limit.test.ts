@@ -112,3 +112,40 @@ describe("rate limit on the password reset routes", () => {
     expect(result).toEqual([400, 400, 400, 400, 400, 429]);
   });
 });
+
+describe("client IP behind a trusted proxy", () => {
+  const trusted = { ...testEnv, TRUST_PROXY: "10.0.0.0/8" };
+  const call = (app: ReturnType<typeof buildTestApp>, remoteAddress: string, forwardedFor?: string) =>
+    app.inject({
+      method: "POST",
+      url: "/api/auth/sign-in/social",
+      remoteAddress,
+      headers: {
+        origin: testEnv.FRONTEND_URL,
+        "content-type": "application/json",
+        ...(forwardedFor ? { "x-forwarded-for": forwardedFor } : {}),
+      },
+      payload: { provider: "google", callbackURL: `${testEnv.FRONTEND_URL}/dashboard` },
+    });
+
+  it("separates clients by the X-Forwarded-For of a trusted proxy", async () => {
+    const app = buildTestApp({ env: trusted });
+    for (let i = 0; i < 11; i++) await call(app, "10.5.0.1", "203.0.113.1");
+    expect((await call(app, "10.5.0.1", "203.0.113.1")).statusCode).toBe(429);
+    expect((await call(app, "10.5.0.1", "203.0.113.2")).statusCode).toBe(200);
+  });
+
+  it("ignores X-Forwarded-For from a source that is not a trusted proxy", async () => {
+    const app = buildTestApp({ env: trusted });
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await call(app, "198.51.100.7", `203.0.113.${i}`)).statusCode);
+    expect(statuses[10]).toBe(429);
+  });
+
+  it("trusts nobody when TRUST_PROXY is empty", async () => {
+    const app = buildTestApp({ env: { ...testEnv, TRUST_PROXY: "" } });
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await call(app, "10.5.0.9", `203.0.113.${i}`)).statusCode);
+    expect(statuses[10]).toBe(429);
+  });
+});

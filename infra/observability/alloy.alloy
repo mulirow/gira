@@ -1,0 +1,70 @@
+// Coleta os logs só do backend e do web deste projeto compose e envia ao Loki.
+// Nunca coleta db (erros de constraint trazem e-mail), mailpit (loga destinatários), migrate nem a própria stack.
+
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=" + sys.env("COMPOSE_PROJECT_NAME")]
+  }
+}
+
+discovery.relabel "gira" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "backend|web"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "gira" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.gira.output
+  labels     = { env = sys.env("GIRA_ENV") }
+  forward_to = [loki.process.gira.receiver]
+}
+
+// Rótulos de baixa cardinalidade: service, env e level. Nada de userId ou requestId como rótulo.
+loki.process "gira" {
+  stage.match {
+    selector = "{service=\"backend\"}"
+
+    stage.json {
+      expressions = { level = "level" }
+    }
+
+    // O pino grava o nível como número.
+    stage.template {
+      source   = "level"
+      template = `{{ if eq .Value "60" }}fatal{{ else if eq .Value "50" }}error{{ else if eq .Value "40" }}warn{{ else if eq .Value "30" }}info{{ else }}debug{{ end }}`
+    }
+
+    stage.labels {
+      values = { level = "" }
+    }
+  }
+
+  stage.match {
+    selector = "{service=\"web\"}"
+
+    stage.static_labels {
+      values = { level = "info" }
+    }
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

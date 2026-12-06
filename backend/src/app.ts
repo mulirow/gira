@@ -10,6 +10,9 @@ import { createHealthController } from "./controllers/health-controller.js";
 import { createMeController } from "./controllers/me-controller.js";
 import type { Mailer } from "./domain/mail.js";
 import { createAuth, type Auth } from "./lib/auth.js";
+import { createMetrics, type Metrics } from "./lib/metrics.js";
+import { registerMetrics } from "./plugins/metrics.js";
+import { metricsRoutes } from "./routes/metrics.js";
 import { registerAuth } from "./plugins/auth.js";
 import { buildLoggerOptions, genRequestId, serializeRequest } from "./lib/logger.js";
 import { handleFrameworkError, registerErrorHandler } from "./plugins/error-handler.js";
@@ -36,6 +39,8 @@ export interface AppDeps {
   mailer: Mailer;
   /** Test seam: a prepared better-auth instance. Defaults to createAuth(env, prisma). */
   auth?: Auth;
+  /** Test seam: a prepared metrics registry. Defaults to createMetrics(). */
+  metrics?: Metrics;
   /** Test seam: where pino writes. Defaults to stdout. */
   logStream?: Writable;
 }
@@ -54,7 +59,8 @@ export function buildApp(env: Env, deps: AppDeps) {
     genReqId: genRequestId,
     requestIdLogLabel: "requestId",
     bodyLimit: BODY_LIMIT_BYTES,
-    trustProxy: false,
+    // Only the named proxies may set the client IP (X-Forwarded-For); empty means nobody.
+    trustProxy: env.TRUST_PROXY.trim() === "" ? false : env.TRUST_PROXY.trim(),
     frameworkErrors: handleFrameworkError,
   });
 
@@ -64,6 +70,8 @@ export function buildApp(env: Env, deps: AppDeps) {
     reply.header("x-request-id", request.id);
   });
 
+  const metrics = deps.metrics ?? createMetrics();
+  registerMetrics(app, metrics);
   registerErrorHandler(app);
   registerOpenapi(app, env);
   const auth =
@@ -74,7 +82,7 @@ export function buildApp(env: Env, deps: AppDeps) {
       warn: (obj, msg) => app.log.warn(obj, msg),
       error: (obj, msg) => app.log.error(obj, msg),
     });
-  registerAuth(app, auth, env);
+  registerAuth(app, auth, env, metrics);
 
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
   const userRepository = createUserRepository(deps.prisma);
@@ -84,21 +92,22 @@ export function buildApp(env: Env, deps: AppDeps) {
       coordinations: createCoordinationRepository(deps.prisma),
       users: userRepository,
       now: () => new Date(),
-    }),
+    }, metrics),
   });
   typedApp.register(adminUsersRoutes, {
-    controller: createAdminUsersController({ admins: createAdminRepository(deps.prisma) }),
+    controller: createAdminUsersController({ admins: createAdminRepository(deps.prisma) }, metrics),
   });
   typedApp.register(resourcesRoutes, {
-    controller: createResourcesController({ resources: createResourceRepository(deps.prisma), users: userRepository }),
+    controller: createResourcesController({ resources: createResourceRepository(deps.prisma), users: userRepository }, metrics),
   });
   typedApp.register(bookingsRoutes, {
     controller: createBookingsController({
       bookings: createBookingRepository(deps.prisma),
       users: userRepository,
       now: () => new Date(),
-    }),
+    }, metrics),
   });
+  typedApp.register(metricsRoutes, { metrics });
   typedApp.register(healthRoutes, { controller: createHealthController(createHealthRepository(deps.prisma)) });
   return typedApp;
 }

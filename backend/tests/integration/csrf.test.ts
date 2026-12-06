@@ -46,3 +46,17 @@ describe("CSRF protection on unsafe /api requests", () => {
     expect(res.statusCode).toBe(415);
   });
 });
+
+describe("forwarded headers from a trusted proxy", () => {
+  const trusted = { ...testEnv, TRUST_PROXY: "10.0.0.0/8" };
+
+  it("X-Forwarded-Host and -Proto do not change the CSRF decision", async () => {
+    const app = buildTestApp({ env: trusted });
+    app.post("/api/csrf-check", async () => ({ ok: true }));
+    const forged = { "content-type": "application/json", "x-forwarded-host": "evil.test", "x-forwarded-proto": "https" };
+    const post = (origin: string) =>
+      app.inject({ method: "POST", url: "/api/csrf-check", remoteAddress: "10.1.1.1", headers: { ...forged, origin }, payload: {} });
+    expect((await post("https://evil.test")).statusCode).toBe(403);
+    expect((await post(testEnv.FRONTEND_URL)).statusCode).toBe(200);
+  });
+});

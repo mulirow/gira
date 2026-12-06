@@ -1,5 +1,6 @@
 import type { FastifyRequest } from "fastify";
 import type { BookingRequest } from "../domain/booking.js";
+import type { BookingAction, Metrics } from "../lib/metrics.js";
 import { DomainError } from "../lib/errors.js";
 import { requireActor } from "../plugins/auth.js";
 import type { Actor } from "../policies/access-policy.js";
@@ -8,7 +9,7 @@ import * as service from "../services/booking-service.js";
 type Event = "booking.requested" | "booking.approved" | "booking.rejected" | "booking.canceled";
 type By = "requester" | "manager";
 
-export function createBookingsController(deps: service.BookingDeps) {
+export function createBookingsController(deps: service.BookingDeps, metrics: Pick<Metrics, "countBooking" | "countAuthzDenied">) {
   // Logged only after success; ids and the number of days only (no dates, reason, name or e-mail).
   function logEvent(
     request: FastifyRequest,
@@ -18,6 +19,7 @@ export function createBookingsController(deps: service.BookingDeps) {
     extra: { daysCount?: number } = {},
   ) {
     const userId = requireActor(request).userId;
+    metrics.countBooking(event.slice("booking.".length) as BookingAction);
     request.log.info({ event, bookingId: booking.id, resourceId: booking.resourceId, by, userId, ...extra }, event);
   }
 
@@ -31,6 +33,7 @@ export function createBookingsController(deps: service.BookingDeps) {
       return await action(requireActor(request));
     } catch (error) {
       if (error instanceof DomainError && error.code === "FORBIDDEN") {
+        metrics.countAuthzDenied();
         request.log.warn({ event: "authz.denied", route: request.routeOptions.url, ...ids }, "authz.denied");
       }
       throw error;

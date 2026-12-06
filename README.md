@@ -49,7 +49,7 @@ Depois ponha o `GOOGLE_CLIENT_ID` e o `GOOGLE_CLIENT_SECRET` reais no `.env` (e,
 
 Com `NODE_ENV=development`, o cookie de sessão fica sem `Secure` (http). Produção exige `NODE_ENV=production` e `APP_URL` com `https://`; o backend recusa http nesse modo. Os valores dos exemplos servem só para localhost: em produção troque `BETTER_AUTH_SECRET`, a senha do banco (`POSTGRES_PASSWORD` e `DATABASE_URL`) e as credenciais do Google; o backend não sobe em produção com o segredo `dev-only-…`, a senha `gira_dev_password` ou os placeholders do Google.
 
-**Este `compose.yaml` não vai para produção antes da TASK-012.** Atrás do `web`, o backend ainda não confia no proxy (`trustProxy` desligado), então todos os pedidos chegam com o IP do container e o limite de 10 logins/min vira um balde único para todos os usuários. Serve para desenvolvimento e homologação.
+O `web` repassa o IP do cliente em `X-Forwarded-For` (sobrescrevendo o que o cliente mandar) e o backend confia só nele (`TRUST_PROXY=uniquelocal`), então o rate limit é por cliente. Este Compose não traz TLS nem o Postgres com role separada: para produção ainda faltam o HTTPS na frente do `web`, os segredos reais e um `docker-socket-proxy` se usar a observabilidade.
 
 ### Comandos úteis
 
@@ -135,6 +135,22 @@ O e2e usa Playwright com Chromium e lê as portas de `e2e/.env`. Ele compila o b
 npx playwright install chromium --only-shell
 npm run test:e2e
 ```
+
+## Observabilidade
+
+Opcional, no profile `observability` do Compose (Prometheus, Loki, Grafana Alloy e Grafana). Um comando sobe tudo, app e stack:
+
+```bash
+docker compose --profile observability up --build -d --wait
+```
+
+O Grafana abre em `http://localhost:<GRAFANA_PORT>` ([localhost:3000](http://localhost:3000) com o exemplo), só em `127.0.0.1`, com o usuário `admin` e a senha de `GRAFANA_ADMIN_PASSWORD`. Essa senha só vale na criação do volume: para trocar depois, use `docker compose exec grafana grafana cli admin reset-admin-password <nova>`. Sem o profile o Compose sobe só o app, como antes.
+
+O dashboard **Gira — visão geral** já vem provisionado, com: requisições por segundo; latência p50 e p95 por rota; taxa de 4xx e 5xx por rota; reservas por ação (por hora); 429 por rota de autenticação; negações de autorização; memória e CPU do processo; e os logs do backend com nível `warn` ou pior. Os logs do Loki têm os rótulos `service`, `env` e `level`; filtre por `requestId` no texto (`{service="backend"} |= "<requestId>"`), nunca como rótulo.
+
+- O Prometheus raspa `backend:3333/metrics` a cada 15 s. O `/metrics` só existe na rede interna: o `web` nunca o encaminha. Prometheus e Loki guardam 7 dias e não publicam porta.
+- O Alloy lê os logs só de `backend` e `web` (nunca do banco, do Mailpit nem da própria stack).
+- **Atenção ao socket do Docker:** o Alloy monta `/var/run/docker.sock` como `:ro`, mas isso não limita a API do Docker: quem controlar o Alloy controla o host. Ele fica sem portas, sem capacidades e numa rede própria. Antes de produção, troque o socket por um `docker-socket-proxy` que libere só `CONTAINERS=1` (GET).
 
 ## Integração contínua
 

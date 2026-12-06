@@ -35,6 +35,7 @@ services:
     environment:
       <<: *database-environment
       NODE_ENV: "${NODE_ENV:?Defina NODE_ENV no .env}"
+      TRUST_PROXY: "${TRUST_PROXY:?Defina TRUST_PROXY no .env}"
       HOST: 0.0.0.0
       PORT: "3333"
       LOG_LEVEL: "${LOG_LEVEL:?Defina LOG_LEVEL no .env}"
@@ -111,9 +112,115 @@ services:
       timeout: 3s
       retries: 30
 
+  # Observabilidade (profile "observability"): docker compose --profile observability up --build -d --wait
+  prometheus:
+    <<: *hardening
+    profiles: [observability]
+    image: prom/prometheus:v3.16.0
+    user: "65534:65534"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./infra/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks:
+      - observability
+      - default
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  loki:
+    <<: *hardening
+    profiles: [observability]
+    image: grafana/loki:3.7.11
+    user: "10001:10001"
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./infra/observability/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    networks:
+      - observability
+    read_only: true
+    tmpfs:
+      - /tmp
+    # A imagem do Loki não tem wget nem curl, então não há healthcheck.
+
+  # Serviço mais privilegiado: o socket do Docker, mesmo :ro, dá controle do host a quem dominar o Alloy.
+  # Sem portas, só na rede observability. Veja docs/architecture.md (§ Observabilidade) antes de produção.
+  alloy:
+    <<: *hardening
+    profiles: [observability]
+    image: grafana/alloy:v1.22.0
+    command:
+      - run
+      - --storage.path=/tmp/alloy
+      - --server.http.listen-addr=127.0.0.1:12345
+      - /etc/alloy/config.alloy
+    environment:
+      COMPOSE_PROJECT_NAME: "${COMPOSE_PROJECT_NAME}"
+      GIRA_ENV: "${NODE_ENV:?Defina NODE_ENV no .env}"
+    volumes:
+      - ./infra/observability/alloy.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - observability
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      loki:
+        condition: service_started
+
+  grafana:
+    <<: *hardening
+    profiles: [observability]
+    image: grafana/grafana:13.0.14
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?Defina GRAFANA_ADMIN_PASSWORD no .env}"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_SECURITY_COOKIE_SAMESITE: strict
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:?Defina GRAFANA_PORT no .env}:3000"
+    volumes:
+      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/observability/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    networks:
+      - observability
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      prometheus:
+        condition: service_healthy
+      loki:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
 networks:
   database:
     internal: true
+  observability:
 
 volumes:
   postgres-data:
+  prometheus-data:
+  loki-data:
+  grafana-data:

@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Env } from "../config/env.js";
 import { DomainError } from "../lib/errors.js";
 import type { Auth } from "../lib/auth.js";
+import type { Metrics } from "../lib/metrics.js";
 import type { Actor } from "../policies/access-policy.js";
 
 declare module "fastify" {
@@ -50,7 +51,7 @@ async function sendWebResponse(reply: FastifyReply, response: Response) {
   return reply.send(response.body ? Buffer.from(await response.arrayBuffer()) : undefined);
 }
 
-function registerAuthBridge(app: FastifyInstance, auth: Auth, env: Env) {
+function registerAuthBridge(app: FastifyInstance, auth: Auth, env: Env, metrics: Metrics) {
   // Own context: better-auth receives the raw JSON text instead of a parsed object.
   app.register(async (scope) => {
     scope.addContentTypeParser("application/json", { parseAs: "string" }, (_request, body, done) => {
@@ -60,7 +61,11 @@ function registerAuthBridge(app: FastifyInstance, auth: Auth, env: Env) {
       method: ["GET", "POST"],
       url: `${AUTH_PATH}/*`,
       schema: { hide: true },
-      handler: async (request, reply) => sendWebResponse(reply, await auth.handler(toWebRequest(request, env.BETTER_AUTH_URL))),
+      handler: async (request, reply) => {
+        const response = await auth.handler(toWebRequest(request, env.BETTER_AUTH_URL));
+        if (response.status === 429) metrics.countAuthRateLimited(request.url);
+        return sendWebResponse(reply, response);
+      },
     });
   });
 }
@@ -97,10 +102,10 @@ function registerRequireAuth(app: FastifyInstance, auth: Auth) {
   });
 }
 
-export function registerAuth(app: FastifyInstance, auth: Auth, env: Env): void {
+export function registerAuth(app: FastifyInstance, auth: Auth, env: Env, metrics: Metrics): void {
   // Only JSON bodies are accepted (Fastify also parses text/plain by default, which a cross-site form can send).
   app.removeContentTypeParser("text/plain");
   registerCsrfProtection(app, env);
   registerRequireAuth(app, auth);
-  registerAuthBridge(app, auth, env);
+  registerAuthBridge(app, auth, env, metrics);
 }

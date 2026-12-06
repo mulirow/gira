@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createBookingFixture } from "../support/fixtures.ts";
+import { loadE2eEnv } from "../support/env.ts";
 import { prisma, signInAs } from "../support/sessions.ts";
 
 test.afterAll(() => prisma.$disconnect());
@@ -96,4 +97,10 @@ test("pedido atravessando a meia-noite tem 2 dias e o gestor aprova o pedido int
 
   const stored = await prisma.bookingSlot.findMany({ where: { booking: { userId: requester.id } } });
   expect(stored.map((slot) => slot.status)).toEqual(["APPROVED", "APPROVED"]);
+
+  // The booking events reached the backend's metrics (internal endpoint, read straight from the API port).
+  const metrics = await (await fetch(`http://127.0.0.1:${loadE2eEnv().apiPort}/metrics`)).text();
+  expect(metrics).toMatch(/^gira_bookings_total\{action="requested"\} [1-9]/m);
+  expect(metrics).toMatch(/^gira_bookings_total\{action="approved"\} [1-9]/m);
+  expect(metrics).not.toMatch(/ufpe\.br|[0-9a-f]{8}-[0-9a-f]{4}/);
 });

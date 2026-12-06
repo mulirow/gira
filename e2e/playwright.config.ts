@@ -43,6 +43,8 @@ export default defineConfig({
         BETTER_AUTH_SECRET,
         BETTER_AUTH_URL: origin,
         FRONTEND_URL: origin,
+        // The Vite preview proxy reaches the API from 127.0.0.1.
+        TRUST_PROXY: "loopback",
         GOOGLE_CLIENT_ID: "e2e.apps.googleusercontent.com",
         GOOGLE_CLIENT_SECRET: "e2e-not-a-real-secret",
         // The disposable Mailpit started by run-e2e.mjs.
