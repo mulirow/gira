@@ -1436,9 +1436,9 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody: {
+            requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | null;
+                    "application/json": Record<string, never>;
                 };
             };
             responses: {
@@ -1525,9 +1525,9 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody: {
+            requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | null;
+                    "application/json": Record<string, never>;
                 };
             };
             responses: {
@@ -1723,9 +1723,9 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody: {
+            requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | null;
+                    "application/json": Record<string, never>;
                 };
             };
             responses: {

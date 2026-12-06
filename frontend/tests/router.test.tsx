@@ -1,16 +1,20 @@
 import { screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { routes } from "@/app/router";
 import { mockMe, renderRoutes } from "./helpers";
 import { server } from "./server";
+
+beforeEach(() => {
+  server.use(http.get("/api/bookings/mine", () => HttpResponse.json([])));
+});
 
 vi.mock("@/features/auth/auth-client", () => ({ authClient: { signIn: { social: vi.fn() }, signOut: vi.fn() } }));
 
 test("/ redireciona para o painel", async () => {
   mockMe();
   const { router } = renderRoutes(routes, "/");
-  expect(await screen.findByRole("heading", { name: "Olá, Maria" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Minhas solicitações" })).toBeInTheDocument();
   expect(router.state.location.pathname).toBe("/dashboard");
 });
 
@@ -22,7 +26,7 @@ test("rota desconhecida mostra a página 404", async () => {
 test("logado em /login vai para o destino seguro", async () => {
   mockMe();
   const { router } = renderRoutes(routes, "/login?next=%2F%2Fx.com");
-  expect(await screen.findByRole("heading", { name: "Olá, Maria" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Minhas solicitações" })).toBeInTheDocument();
   expect(router.state.location.pathname).toBe("/dashboard");
 });
 
@@ -43,7 +47,7 @@ test("401 em outra chamada leva ao login preservando o destino e sem tokens em s
     ),
   );
   const { router, queryClient } = renderRoutes(routes, "/dashboard?x=1");
-  await screen.findByRole("heading", { name: "Olá, Maria" });
+  await screen.findByRole("heading", { name: "Minhas solicitações" });
   expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
 
   authenticated = false;
@@ -70,7 +74,7 @@ test("403 em uma query invalida a sessão e refaz GET /api/me", async () => {
     http.get("/api/resources/managed", () => HttpResponse.json({ code: "FORBIDDEN", message: "x" }, { status: 403 })),
   );
   const { queryClient } = renderRoutes(routes, "/dashboard");
-  await screen.findByRole("heading", { name: "Olá, Maria" });
+  await screen.findByRole("heading", { name: "Minhas solicitações" });
   const before = meCalls;
   let managedCalls = 0;
   server.use(http.get("/api/resources/managed", () => { managedCalls += 1; return HttpResponse.json({ code: "FORBIDDEN", message: "x" }, { status: 403 }); }));
@@ -80,4 +84,27 @@ test("403 em uma query invalida a sessão e refaz GET /api/me", async () => {
 
   await vi.waitFor(() => expect(meCalls).toBeGreaterThan(before));
   expect(managedCalls).toBe(1);
+});
+
+test("/review sem papel de gestor volta ao painel, sem chamar /api/bookings/review", async () => {
+  mockMe();
+  let reviewCalls = 0;
+  server.use(http.get("/api/bookings/review", () => { reviewCalls += 1; return HttpResponse.json([]); }));
+  const { router } = renderRoutes(routes, "/review");
+  expect(await screen.findByRole("heading", { name: "Minhas solicitações" })).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe("/dashboard");
+  expect(reviewCalls).toBe(0);
+});
+
+test("/review e /bookings abrem para quem tem acesso", async () => {
+  mockMe({ id: "u1", name: "Maria Souza", email: "m@example.test", image: null, isAdmin: false, managedCoordinationIds: ["c1"] });
+  server.use(
+    http.get("/api/bookings/review", () => HttpResponse.json([])),
+    http.get("/api/resources", () => HttpResponse.json({ coordinations: [], resources: [] })),
+  );
+  const first = renderRoutes(routes, "/review");
+  expect(await screen.findByRole("heading", { name: "Solicitações de reserva" })).toBeInTheDocument();
+  first.unmount();
+  renderRoutes(routes, "/bookings");
+  expect(await screen.findByRole("heading", { name: "Solicitar reserva" })).toBeInTheDocument();
 });

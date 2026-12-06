@@ -54,8 +54,8 @@ export function useClearCandidates(coordinationId: string) {
   );
 }
 
-function useAdminMutation<TVariables>(
-  mutationFn: (variables: TVariables) => Promise<unknown>,
+function useAdminMutation<TVariables, TResult = unknown>(
+  mutationFn: (variables: TVariables) => Promise<TResult>,
   { refreshesMe = false }: { refreshesMe?: boolean } = {},
 ) {
   const queryClient = useQueryClient();
@@ -76,7 +76,8 @@ const path = (coordinationId: string) => ({ coordinationId: idSchema.parse(coord
 
 export function useCreateCoordination() {
   return useAdminMutation(async (name: string) => {
-    await client.POST("/api/admin/coordinations", { body: { name } });
+    const { data } = await client.POST("/api/admin/coordinations", { body: { name } });
+    return data as Coordination;
   });
 }
 

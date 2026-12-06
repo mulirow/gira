@@ -9,26 +9,23 @@ const auth = {
   GOOGLE_CLIENT_SECRET: "client-secret",
   FRONTEND_URL: "http://localhost:5173",
 };
-const base = { DATABASE_URL, ...auth };
+const runtime = { NODE_ENV: "development", HOST: "127.0.0.1", PORT: "3333", LOG_LEVEL: "info" };
+const base = { ...runtime, DATABASE_URL, ...auth };
 
 describe("loadEnv", () => {
-  it("applies defaults", () => {
-    expect(loadEnv(base)).toEqual({
-      NODE_ENV: "development",
-      HOST: "0.0.0.0",
-      PORT: 3333,
-      LOG_LEVEL: "info",
-      ...base,
-    });
-  });
-
   it("parses provided values", () => {
     const env = loadEnv({ ...base, NODE_ENV: "test", HOST: "127.0.0.1", PORT: "8080", LOG_LEVEL: "warn" });
-    expect(env).toEqual({ NODE_ENV: "test", HOST: "127.0.0.1", PORT: 8080, LOG_LEVEL: "warn", ...base });
+    expect(env).toEqual({ ...base, NODE_ENV: "test", HOST: "127.0.0.1", PORT: 8080, LOG_LEVEL: "warn" });
   });
 
   it.each(["abc", "0", "65536", "1.5", ""])("rejects invalid PORT %j", (port) => {
     expect(() => loadEnv({ ...base, PORT: port })).toThrow(/PORT/);
+  });
+
+  it.each(Object.keys(runtime))("has no default: requires %s, citing only the key", (key) => {
+    const rest: Record<string, string> = { ...base };
+    delete rest[key];
+    expect(() => loadEnv(rest)).toThrow(new RegExp(key));
   });
 
   it("rejects invalid NODE_ENV", () => {
@@ -96,6 +93,34 @@ describe("loadEnv auth keys", () => {
         loadEnv({ ...production, BETTER_AUTH_URL: "https://gira.ufpe.br", FRONTEND_URL: "https://gira.ufpe.br" }).NODE_ENV,
       ).toBe("production");
     });
+
+    const https = { BETTER_AUTH_URL: "https://gira.ufpe.br", FRONTEND_URL: "https://gira.ufpe.br" };
+    const real = {
+      BETTER_AUTH_SECRET: "real-secret-real-secret-real-secret-12",
+      GOOGLE_CLIENT_ID: "123456-real.apps.googleusercontent.com",
+      GOOGLE_CLIENT_SECRET: "real-client-secret",
+      DATABASE_URL: "postgresql://postgres:senha-real@db:5432/gira",
+    };
+    const example = {
+      BETTER_AUTH_SECRET: "dev-only-change-me-0123456789abcdef0123456789abcdef",
+      GOOGLE_CLIENT_ID: "seu-client-id.apps.googleusercontent.com",
+      GOOGLE_CLIENT_SECRET: "seu-client-secret",
+      DATABASE_URL: "postgresql://postgres:gira_dev_password@db:5432/gira",
+    };
+
+    it("accepts real values", () => {
+      expect(loadEnv({ ...production, ...https, ...real }).NODE_ENV).toBe("production");
+    });
+
+    it.each(Object.keys(example) as (keyof typeof example)[])(
+      "refuses the example %s in production, but accepts it in development",
+      (key) => {
+        const env = { ...production, ...https, ...real, [key]: example[key] };
+        expect(() => loadEnv(env)).toThrow(new RegExp(key));
+        expect(() => loadEnv(env)).not.toThrow(/dev-only|seu-client|gira_dev_password/);
+        expect(loadEnv({ ...env, NODE_ENV: "development" })[key]).toBe(example[key]);
+      },
+    );
 
     it.each(["BETTER_AUTH_URL", "FRONTEND_URL"])("requires https in %s, citing only the key", (key) => {
       const env = {

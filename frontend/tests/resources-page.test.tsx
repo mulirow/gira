@@ -65,7 +65,7 @@ test("filtros mudam a URL e a lista; voltar restaura", async () => {
 
   await router.navigate(-1);
   await waitFor(() => expect(router.state.location.search).toBe("?coordinationId=c2"));
-  expect(screen.getByLabelText("Condição operacional")).toHaveValue("all");
+  await waitFor(() => expect(screen.getByLabelText("Condição operacional")).toHaveValue("all"));
 });
 
 test.each(["/resources?operationalStatus=xx", "/resources?coordinationId=..", "/resources?coordinationId=../x&operationalStatus=%3Cb%3E"])(

@@ -2,10 +2,10 @@
 
 Cada decisão tem **Decisão**, **Motivo** e **Onde** (arquivo ou teste que a garante). Estrutura de pastas e nomes: papel do Backend (seção "Estrutura e nomes"). Este documento não guarda segredos, hosts internos nem valores de `.env`; exemplos usam só placeholders.
 
-## 1. Monorepo com npm workspaces; `prisma/` na raiz até a TASK-010
-- **Decisão:** a raiz é um workspace npm com `backend/` (`@gira/backend`). Schema e migrações ficam em `prisma/` na raiz; o backend gera o próprio client (generator `backend`, ESM) do mesmo schema.
-- **Motivo:** o app Next antigo ainda usa o schema da raiz; um schema só evita divergência até ele sair.
-- **Onde:** `package.json` (`workspaces`), `prisma/schema.prisma`, `backend/prisma.config.ts`, script `db:generate` do backend. O client gerado (`backend/src/generated/`) é ignorado pelo git.
+## 1. Monorepo com npm workspaces; Prisma em `backend/`
+- **Decisão:** a raiz é um workspace npm (`backend`, `frontend`, e depois `e2e`). Schema e migrações ficam em `backend/prisma/`; o client é gerado em `backend/src/generated/prisma` (generator `backend`, ESM). O app Next antigo foi removido.
+- **Motivo:** o backend é o único dono do banco; um schema só, ao lado de quem o usa. As migrações mantiveram os nomes de pasta, então um banco criado pela versão anterior não precisa de migração nova.
+- **Onde:** `package.json` (`workspaces`), `backend/prisma/schema.prisma`, `backend/prisma.config.ts`, script `db:generate` do backend. O client gerado (`backend/src/generated/`) é ignorado pelo git.
 
 ## 2. Camadas e dependências permitidas
 - **Decisão:** routes → controllers → services → repositories. Prisma só em repositories. Services e policies não importam Fastify, Prisma, pg, zod, better-auth nem `schemas/`, e não importam de `repositories/` (nem tipos). Controllers não importam de `repositories/` nem do Prisma. Tipos usados por mais de uma camada ficam em `domain/`, que não importa de nenhuma outra camada. Rotas autenticadas usam `onRequest: app.requireAuth`.
@@ -40,7 +40,8 @@ Cada decisão tem **Decisão**, **Motivo** e **Onde** (arquivo ou teste que a ga
   - `disableOriginCheck` e `disableCSRFCheck` são `false` explícitos (com `NODE_ENV=test` o better-auth os desliga por padrão).
   - Só entra corpo `application/json`: o parser `text/plain` é removido (formulário cross-site não passa; resposta 415).
   - Cookie de sessão `HttpOnly; SameSite=Lax; Path=/`, sem `Domain`. Em produção, `Secure` com prefixo `__Secure-` (`useSecureCookies`), e `env.ts` exige `https://` em `BETTER_AUTH_URL` e `FRONTEND_URL`.
-  - O frontend é servido na mesma origem por proxy (premissa de implantação registrada no `.env.example`; nenhum código a impõe).
+  - O frontend e a API ficam na mesma origem: o container `web` (nginx, `infra/web/nginx.conf`) serve `frontend/dist` e faz proxy só de `/api/` para o backend, repassando `Host` e `Origin` sem alterar. Só o `web` publica porta; backend, `/docs`, `/openapi.json` e `/health` ficam na rede interna.
+  - Cabeçalhos do `web` em toda resposta (também 404 e `/api/`): CSP `default-src 'self'; img-src 'self' https://lh3.googleusercontent.com; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` (sem inline nem CDN; o avatar do Google usa `referrerPolicy="no-referrer"`), `X-Content-Type-Options: nosniff` e `Referrer-Policy: no-referrer`. `index.html` com `no-cache`, assets com hash `immutable`.
   - `trustProxy` desligado até a TASK-012.
 - **Motivo:** `*.ufpe.br` é same-site, então `SameSite` sozinho não basta; daí a checagem de `Origin`. Sem `trustProxy`, `request.ip` é o do socket e não pode ser forjado por header.
 - **Onde:** `plugins/auth.ts` (`registerCsrfProtection`, `registerAuth`), `lib/auth.ts`, `app.ts` (`trustProxy`); testes `csrf.test.ts`, `auth.test.ts` (origem não confiável, atributos do cookie, cookie de produção), `env.test.ts` (https em produção).
@@ -65,11 +66,18 @@ Cada decisão tem **Decisão**, **Motivo** e **Onde** (arquivo ou teste que a ga
 - **Motivo:** regra de negócio rápida de testar e rotas testadas contra o banco real, onde estão as constraints e os locks.
 - **Onde:** `backend/vitest.config.ts` (projetos `unit` e `integration`), `tests/support/global-setup.ts`, `tests/support/database.ts`, `tests/support/auth.ts`, `tests/unit/coordination-service.test.ts`.
 
+## 11. Configuração só por .env, sem padrão
+- **Decisão:** nenhum valor padrão no código nem no compose. Portas no host, URLs, modo, log e segredos vêm de um `.env` por consumidor: raiz (`docker compose`), `backend/` (`npm run dev`, `db:migrate`), `frontend/` (Vite dev e preview) e `e2e/` (Playwright). Chave ausente falha citando só o nome. Cada `.env.example` é completo, coerente com os outros e roda em localhost; os comentários dizem o que precisa bater (senha e porta do banco, `PORT` × `GIRA_API_PROXY_TARGET`, `GIRA_DEV_PORT` × `BETTER_AUTH_URL`).
+  - **Guarda de produção:** com `NODE_ENV=production`, `env.ts` recusa `BETTER_AUTH_SECRET` com prefixo `dev-only-`, os placeholders do Google (`seu-client-id…`, `seu-client-secret`) e `DATABASE_URL` com a senha `gira_dev_password`; o erro cita só a chave. Os exemplos servem apenas para localhost.
+  - **Bind fixo:** o compose publica sempre em `127.0.0.1:${APP_PORT}` e `127.0.0.1:${DB_PORT}`; o `.env` escolhe a porta, nunca o endereço. O Vite não lê host do env. Portas internas dos containers (nginx 8080, backend 3333, db 5432) ficam fixas no compose.
+  - **Sem vazamento ao bundle:** o Vite lê `GIRA_*` só no `vite.config.ts` (`loadEnv`), com `envPrefix` `VITE_`.
+- **Motivo:** um padrão no código esconde a configuração real e pode subir um ambiente inseguro sem ninguém notar (host aberto, segredo conhecido). Com tudo no `.env`, copiar o exemplo basta para testar e esquecer uma chave dá erro claro.
+- **Onde:** `backend/src/config/env.ts` e `backend/prisma.config.ts` (carrega só `backend/.env`, sem sobrescrever o ambiente), `frontend/vite.config.ts`, `e2e/support/env.ts`, `compose.yaml`, `compose.dev.yaml`, os quatro `.env.example`; testes `env.test.ts` e `security.test.ts`.
+
 ## Pendências de segurança
 Registradas pelo papel da Segurança; não são decisões.
-- `trustProxy` × rate limit: atrás do proxy, todos os usuários compartilham um bucket (médio; TASK-012).
+- `trustProxy` × rate limit: atrás do `web`, todos os usuários compartilham um bucket; o `compose.yaml` não vai para produção antes da TASK-012 (médio).
 - Role do Postgres de runtime separada da de migração (hoje é o superusuário `postgres`; Humano).
-- `npm audit`: cross-spawn, minimatch e effect (dev/CLI; Humano).
+- `npm audit --omit=dev` (após a remoção do Next): cross-spawn (crítico) e effect (alto, via CLI do prisma); minimatch saiu (Humano).
 - Limite de 10/min por IP × NAT do campus (recalibrar na TASK-012).
 - Reservas sem rate limit nem limite de duração/antecedência: um usuário logado bloqueia salas por anos com PENDING (a constraint conta PENDING). Decisão do Humano: limite por `userId` em POST /api/bookings e teto de PENDING ativas/duração (alto; TASK-006).
-- CSP do frontend (TASK-010): `default-src 'self'`, sem inline nem CDN; `img-src 'self' https://lh3.googleusercontent.com` (avatar do Google, servido com `referrerPolicy="no-referrer"`); `connect-src 'self'`; `frame-ancestors 'none'`.

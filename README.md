@@ -2,70 +2,100 @@
 
 Aplicação para gestão e reserva de salas no CAC da UFPE.
 
-## Subir com Docker Compose
+## Configuração
 
-Na raiz do projeto, crie o `.env` a partir do modelo.
+Toda configuração vem de arquivos `.env`, sem valor padrão no código nem no Compose: se uma chave faltar, o comando falha citando o nome dela. Cada consumidor tem um exemplo pronto para localhost; copie os quatro:
 
 ```bash
-test -f .env || cp .env.example .env
+cp .env.example .env                    # docker compose
+cp backend/.env.example backend/.env    # npm run dev e db:migrate do backend
+cp frontend/.env.example frontend/.env  # Vite (dev e preview)
+cp e2e/.env.example e2e/.env            # Playwright
 ```
 
-Gere dois valores com `openssl rand -hex 32`, um para `POSTGRES_PASSWORD` e outro para `BETTER_AUTH_SECRET`. Use uma senha hexadecimal para compor a URL do PostgreSQL. Preencha `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` com as credenciais do projeto no Google Cloud. Cadastre `http://localhost:3000/api/auth/callback/google` como URI de redirecionamento autorizada.
+Os `.env` ficam fora do git. Os exemplos já são coerentes entre si; se mudar um valor, mantenha o que precisa bater:
+
+| Valor | Precisa ser igual a |
+| --- | --- |
+| `POSTGRES_PASSWORD` (raiz) | senha do `DATABASE_URL` (`backend/.env`) |
+| `DB_PORT` (raiz) | porta do `DATABASE_URL` (`backend/.env`) |
+| `APP_PORT` (raiz) | porta do `APP_URL` (raiz) |
+| `GIRA_DEV_PORT` (`frontend/.env`) | porta de `BETTER_AUTH_URL` e `FRONTEND_URL` (`backend/.env`) |
+| `PORT` (`backend/.env`) | porta de `GIRA_API_PROXY_TARGET` (`frontend/.env`) |
+
+## Subir com Docker Compose
+
+Com o `.env` da raiz copiado (veja acima):
 
 ```bash
 docker compose up --build -d --wait
 ```
 
-O Compose cria o banco `gira`, executa as migrações do Prisma e inicia o Next.js após a conclusão delas. A aplicação fica em [localhost:3000](http://localhost:3000). O PostgreSQL fica na rede interna do Compose, sem porta publicada no host. Para usar outra porta na aplicação, ajuste `GIRA_APP_PORT`, `BETTER_AUTH_URL` e a URI no Google Cloud.
+O Compose cria o banco `gira`, aplica as migrações (serviço `migrate`), inicia o backend e, quando ele está saudável, o `web`. O `web` (nginx) serve o frontend e encaminha só `/api/` ao backend, então tudo fica na mesma origem, em [localhost:8080](http://localhost:8080) com o exemplo. Só o `web` publica porta no host (`127.0.0.1:APP_PORT`); backend, `/docs`, `/openapi.json`, `/health` e o PostgreSQL ficam na rede interna.
 
-Use `docker compose logs -f app` para acompanhar a aplicação e `docker compose down` para parar os serviços. O volume mantém os dados entre subidas.
+### Login com Google
 
-Se você já criou o volume do Gira com a configuração anterior, atualize a senha do usuário do banco antes de iniciar a aplicação. Execute os comandos abaixo e informe a senha definida em `POSTGRES_PASSWORD` quando solicitado.
+Os exemplos trazem credenciais de mentira: o app sobe, mas o login Google exige as reais. No Google Cloud, crie o cliente OAuth e cadastre como URI de redirecionamento autorizada:
+
+```
+<APP_URL>/api/auth/callback/google
+# com o exemplo: http://localhost:8080/api/auth/callback/google
+```
+
+Depois ponha o `GOOGLE_CLIENT_ID` e o `GOOGLE_CLIENT_SECRET` reais no `.env` (e, no desenvolvimento local, no `backend/.env`). Para mudar a porta ou o endereço, altere `APP_PORT`, `APP_URL` e a URI no Google Cloud juntos.
+
+### Ambiente e produção
+
+Com `NODE_ENV=development`, o cookie de sessão fica sem `Secure` (http). Produção exige `NODE_ENV=production` e `APP_URL` com `https://`; o backend recusa http nesse modo. Os valores dos exemplos servem só para localhost: em produção troque `BETTER_AUTH_SECRET`, a senha do banco (`POSTGRES_PASSWORD` e `DATABASE_URL`) e as credenciais do Google; o backend não sobe em produção com o segredo `dev-only-…`, a senha `gira_dev_password` ou os placeholders do Google.
+
+**Este `compose.yaml` não vai para produção antes da TASK-012.** Atrás do `web`, o backend ainda não confia no proxy (`trustProxy` desligado), então todos os pedidos chegam com o IP do container e o limite de 10 logins/min vira um balde único para todos os usuários. Serve para desenvolvimento e homologação.
+
+### Comandos úteis
+
+```bash
+docker compose logs -f backend migrate web
+docker compose down      # para os serviços e mantém os dados
+docker compose down -v   # também apaga o volume do banco
+```
+
+### Volume criado pela versão anterior
+
+O volume `postgres-data` e as migrações são os mesmos de antes, então os dados continuam valendo. Se o volume foi criado com outra senha, atualize a do usuário do banco e use a mesma em `POSTGRES_PASSWORD`:
 
 ```bash
 docker compose up -d --wait db
 docker compose exec db psql -U postgres -d gira -c '\password postgres'
 ```
 
-## Backend novo com Docker
+## Desenvolvimento local
 
-Para desenvolvimento local. O Compose sobe o backend com `NODE_ENV=development` (http, `/docs` aberto). Ele usa o mesmo `.env`, e as variáveis opcionais `GIRA_BACKEND_*` e `GIRA_FRONTEND_URL` estão no `.env.example`. Cadastre `http://localhost:3333/api/auth/callback/google` como URI de redirecionamento no Google Cloud.
-
-```bash
-docker compose up -d --wait backend
-```
-
-O comando sobe o banco, aplica as migrações e inicia o backend em [localhost:3333](http://localhost:3333).
-
-```bash
-curl localhost:3333/health/ready
-# documentação interativa: http://localhost:3333/docs
-docker compose logs -f backend migrate
-docker compose down      # para os serviços e mantém os dados
-docker compose down -v   # também apaga o volume do banco
-```
-
-O backend e o Next compartilham `BETTER_AUTH_SECRET` e o banco, então uma sessão de um vale no outro (aceitável só em desenvolvimento; some com a remoção do Next). Não reaproveite esse `.env` em produção. Em produção use `NODE_ENV=production`, `https://` em `GIRA_BACKEND_URL` e `GIRA_FRONTEND_URL` e a URI do Google com https.
-
-## Desenvolvimento com Node.js
-
-Para usar `npm run dev` com um PostgreSQL próprio, use Node.js 24 LTS e preencha `DATABASE_URL` no `.env`. Se a conexão usar um pool externo, use `DIRECT_URL` para a conexão direta das migrações.
+Use Node.js 24 LTS. O Compose de desenvolvimento sobe só o banco, em `127.0.0.1:DB_PORT`; backend e frontend rodam com `npm run dev`. Copie os `.env` (veja Configuração) e rode:
 
 ```bash
 npm ci
-npm run db:generate
-npm run db:migrate
-npm run dev
+docker compose -f compose.dev.yaml up -d --wait
+npm run db:generate -w backend
+npm run db:migrate -w backend
+npm run dev -w backend     # API em http://localhost:3333
+npm run dev -w frontend    # app em http://localhost:5173 (proxy de /api para o backend)
 ```
+
+O app fica em [localhost:5173](http://localhost:5173); `/api/me` sem login responde 401. Para usar o Vite com outro backend, mude `GIRA_API_PROXY_TARGET` no `frontend/.env`.
 
 ## Testes automatizados
 
-Instale o Chromium do Playwright uma vez e rode a suíte com o Docker ligado.
+Integração e e2e criam um PostgreSQL descartável com Testcontainers, então o Docker precisa estar ligado.
 
 ```bash
 npm ci
-npx playwright install chromium --only-shell
-npm test
+npm run lint
+npm run typecheck
+npm test            # unit e integração do backend, testes do frontend
 ```
 
-Os scripts `npm run test:unit`, `npm run test:integration` e `npm run test:e2e` também funcionam separadamente. Integração e e2e criam um PostgreSQL descartável, aplicam as migrações e removem o banco ao terminar. O e2e compila o Next.js, inicia a aplicação na porta local 3130 e cria sessões de teste sem acessar o Google.
+O e2e usa Playwright com Chromium e lê as portas de `e2e/.env`. Ele compila o backend, sobe o preview do frontend e cria sessões de teste sem acessar o Google.
+
+```bash
+npx playwright install chromium --only-shell
+npm run test:e2e
+```

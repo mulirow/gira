@@ -1,48 +1,48 @@
 x-database-environment: &database-environment
   DATABASE_URL: "postgresql://postgres:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@db:5432/gira"
 
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
 services:
-  app:
+  web:
+    <<: *hardening
     build:
       context: .
-      target: app
-    environment:
-      <<: *database-environment
-      BETTER_AUTH_URL: "${BETTER_AUTH_URL:-http://localhost:3000}"
-      BETTER_AUTH_SECRET: "${BETTER_AUTH_SECRET:?Defina BETTER_AUTH_SECRET no .env}"
-      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:?Defina GOOGLE_CLIENT_ID no .env}"
-      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:?Defina GOOGLE_CLIENT_SECRET no .env}"
+      target: web
     ports:
-      - "127.0.0.1:${GIRA_APP_PORT:-3000}:3000"
-    networks:
-      - default
-      - database
+      - "127.0.0.1:${APP_PORT:?Defina APP_PORT no .env}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      backend:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(response => process.exit(response.ok ? 0 : 1), () => process.exit(1))"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 5s
       timeout: 3s
       retries: 12
 
   backend:
+    <<: *hardening
     build:
       context: .
       target: backend
     environment:
       <<: *database-environment
-      NODE_ENV: "${GIRA_BACKEND_NODE_ENV:-development}"
+      NODE_ENV: "${NODE_ENV:?Defina NODE_ENV no .env}"
       HOST: 0.0.0.0
       PORT: "3333"
-      LOG_LEVEL: "${GIRA_BACKEND_LOG_LEVEL:-info}"
-      BETTER_AUTH_URL: "${GIRA_BACKEND_URL:-http://localhost:3333}"
-      FRONTEND_URL: "${GIRA_FRONTEND_URL:-http://localhost:5173}"
+      LOG_LEVEL: "${LOG_LEVEL:?Defina LOG_LEVEL no .env}"
+      BETTER_AUTH_URL: "${APP_URL:?Defina APP_URL no .env}"
+      FRONTEND_URL: "${APP_URL:?Defina APP_URL no .env}"
       BETTER_AUTH_SECRET: "${BETTER_AUTH_SECRET:?Defina BETTER_AUTH_SECRET no .env}"
       GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:?Defina GOOGLE_CLIENT_ID no .env}"
       GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:?Defina GOOGLE_CLIENT_SECRET no .env}"
-    ports:
-      - "127.0.0.1:${GIRA_BACKEND_PORT:-3333}:3333"
     networks:
       - default
       - database
@@ -56,6 +56,7 @@ services:
       retries: 12
 
   migrate:
+    <<: *hardening
     build:
       context: .
       target: migrate
@@ -67,7 +68,7 @@ services:
         condition: service_healthy
 
   db:
-    image: postgres:16
+    image: postgres:16.10-bookworm
     environment:
       POSTGRES_DB: gira
       POSTGRES_USER: postgres

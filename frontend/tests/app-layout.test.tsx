@@ -32,9 +32,9 @@ const manager = { ...me, managedCoordinationIds: ["c1"] };
 const admin = { ...me, isAdmin: true };
 
 test.each([
-  ["usuário comum", me, ["Painel", "Salas"], ["Gerenciar salas", "Coordenações"]],
-  ["gestor", manager, ["Painel", "Salas", "Gerenciar salas"], ["Coordenações"]],
-  ["admin", admin, ["Painel", "Salas", "Coordenações"], ["Gerenciar salas"]],
+  ["usuário comum", me, ["Painel", "Salas", "Reservas"], ["Gerenciar salas", "Analisar solicitações", "Coordenações"]],
+  ["gestor", manager, ["Painel", "Salas", "Reservas", "Analisar solicitações", "Gerenciar salas"], ["Coordenações"]],
+  ["admin", admin, ["Painel", "Salas", "Reservas", "Coordenações"], ["Gerenciar salas", "Analisar solicitações"]],
 ])("links de navegação para %s", async (_name, user, shown, hidden) => {
   mockMe(user);
   renderRoutes(routes, "/dashboard");

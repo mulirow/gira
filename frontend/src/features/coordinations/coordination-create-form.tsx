@@ -6,10 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errorMessage } from "@/lib/error-message";
+import { idSchema } from "@/lib/schemas";
 import { isNameTakenError, NAME_TAKEN_MESSAGE, useCreateCoordination } from "./api";
 import { coordinationNameSchema, type CoordinationNameValues } from "./schemas";
 
-export function CoordinationCreateForm() {
+export function CoordinationCreateForm({ onCreated }: { onCreated: (coordinationId: string) => void }) {
   const id = useId();
   const create = useCreateCoordination();
   const form = useForm<CoordinationNameValues>({
@@ -20,9 +21,12 @@ export function CoordinationCreateForm() {
 
   const onSubmit = form.handleSubmit(async ({ name }) => {
     try {
-      await create.mutateAsync(name);
+      const created = await create.mutateAsync(name);
       toast.success("Coordenação criada.");
       form.reset();
+      // The id comes from the API but is still validated before it reaches the URL.
+      const id = idSchema.safeParse(created.id);
+      if (id.success) onCreated(id.data);
     } catch (error) {
       if (isNameTakenError(error)) form.setError("name", { message: NAME_TAKEN_MESSAGE });
       else toast.error(errorMessage(error));

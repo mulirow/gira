@@ -3,9 +3,11 @@ import { AppLayout } from "@/components/app-layout";
 import { RequireRole } from "@/features/auth/require-role";
 import { RequireAuth } from "@/features/auth/require-auth";
 import { AdminCoordinationsPage } from "@/pages/admin-coordinations-page";
+import { BookingsPage } from "@/pages/bookings-page";
 import { DashboardPage } from "@/pages/dashboard-page";
 import { LoginPage } from "@/pages/login-page";
 import { ManageResourcesPage } from "@/pages/manage-resources-page";
+import { ReviewPage } from "@/pages/review-page";
 import { NotFoundPage } from "@/pages/not-found-page";
 import { ResourcesPage } from "@/pages/resources-page";
 
@@ -20,9 +22,13 @@ export const routes: RouteObject[] = [
         children: [
           { path: "/dashboard", element: <DashboardPage /> },
           { path: "/resources", element: <ResourcesPage /> },
+          { path: "/bookings", element: <BookingsPage /> },
           {
             element: <RequireRole role="manager" />,
-            children: [{ path: "/resources/manage", element: <ManageResourcesPage /> }],
+            children: [
+              { path: "/resources/manage", element: <ManageResourcesPage /> },
+              { path: "/review", element: <ReviewPage /> },
+            ],
           },
           {
             element: <RequireRole role="admin" />,

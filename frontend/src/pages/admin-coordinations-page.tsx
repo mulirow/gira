@@ -10,7 +10,7 @@ import { ManagerList } from "@/features/coordinations/manager-list";
 import { ManagerSearch } from "@/features/coordinations/manager-search";
 
 export function AdminCoordinationsPage() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const coordinations = useCoordinations();
   const list = coordinations.data;
   // Only ids that exist in the API list are used; anything else falls back to the first active one.
@@ -20,7 +20,7 @@ export function AdminCoordinationsPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">Coordenações e gestores</h1>
-      <CoordinationCreateForm />
+      <CoordinationCreateForm onCreated={(coordinationId) => setParams({ coordinationId })} />
       <QueryStatus query={coordinations} loadingLabel="Carregando coordenações" errorTitle="Não foi possível carregar as coordenações." />
       {list && list.length === 0 && (
         <div role="status" className="rounded-lg border p-6">

@@ -19,7 +19,11 @@ export function createQueryClient() {
   function handleError(error: unknown) {
     if (!(error instanceof ApiError)) return;
     // A 403 may mean a revoked role: refetch the session so navigation adjusts.
-    if (error.status === 403) void queryClient.invalidateQueries({ queryKey: ME_KEY });
+    if (error.status === 403) {
+      void queryClient.invalidateQueries({ queryKey: ME_KEY });
+      // Requester name and e-mail must not outlive the manager role.
+      queryClient.removeQueries({ queryKey: ["bookings", "review"] });
+    }
     if (error.status !== 401) return;
     queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== ME_KEY[0] });
     void queryClient.invalidateQueries({ queryKey: ME_KEY });

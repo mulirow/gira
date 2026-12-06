@@ -1,4 +1,7 @@
+import { Link } from "react-router";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
+import { idSchema } from "@/lib/schemas";
 import type { CatalogResource, CatalogResponse } from "./api";
 import { BLOCKED_REASON, countLabel, STATUS_LABELS } from "./status-labels";
 
@@ -16,6 +19,15 @@ function ResourceCard({ resource }: { resource: CatalogResource }) {
         <p className="mt-2 text-sm text-destructive">
           Novas reservas bloqueadas enquanto a sala estiver {blockedReason}.
         </p>
+      )}
+      {!blockedReason && idSchema.safeParse(resource.id).success && (
+        <Link
+          to={{ pathname: "/bookings", search: new URLSearchParams({ resourceId: resource.id }).toString() }}
+          aria-label={`Solicitar reserva da sala ${resource.name}`}
+          className={buttonVariants({ variant: "outline", size: "sm", className: "mt-3" })}
+        >
+          Solicitar reserva
+        </Link>
       )}
     </li>
   );
