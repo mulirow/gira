@@ -66,6 +66,14 @@ Cada decisão tem **Decisão**, **Motivo** e **Onde** (arquivo ou teste que a ga
 - **Motivo:** regra de negócio rápida de testar e rotas testadas contra o banco real, onde estão as constraints e os locks.
 - **Onde:** `backend/vitest.config.ts` (projetos `unit` e `integration`), `tests/support/global-setup.ts`, `tests/support/database.ts`, `tests/support/auth.ts`, `tests/unit/coordination-service.test.ts`.
 
+## 11. Configuração só por .env, sem padrão
+- **Decisão:** nenhum valor padrão no código nem no compose. Portas no host, URLs, modo, log e segredos vêm de um `.env` por consumidor: raiz (`docker compose`), `backend/` (`npm run dev`, `db:migrate`), `frontend/` (Vite dev e preview) e `e2e/` (Playwright). Chave ausente falha citando só o nome. Cada `.env.example` é completo, coerente com os outros e roda em localhost; os comentários dizem o que precisa bater (senha e porta do banco, `PORT` × `GIRA_API_PROXY_TARGET`, `GIRA_DEV_PORT` × `BETTER_AUTH_URL`).
+  - **Guarda de produção:** com `NODE_ENV=production`, `env.ts` recusa `BETTER_AUTH_SECRET` com prefixo `dev-only-`, os placeholders do Google (`seu-client-id…`, `seu-client-secret`) e `DATABASE_URL` com a senha `gira_dev_password`; o erro cita só a chave. Os exemplos servem apenas para localhost.
+  - **Bind fixo:** o compose publica sempre em `127.0.0.1:${APP_PORT}` e `127.0.0.1:${DB_PORT}`; o `.env` escolhe a porta, nunca o endereço. O Vite não lê host do env. Portas internas dos containers (nginx 8080, backend 3333, db 5432) ficam fixas no compose.
+  - **Sem vazamento ao bundle:** o Vite lê `GIRA_*` só no `vite.config.ts` (`loadEnv`), com `envPrefix` `VITE_`.
+- **Motivo:** um padrão no código esconde a configuração real e pode subir um ambiente inseguro sem ninguém notar (host aberto, segredo conhecido). Com tudo no `.env`, copiar o exemplo basta para testar e esquecer uma chave dá erro claro.
+- **Onde:** `backend/src/config/env.ts` e `backend/prisma.config.ts` (carrega só `backend/.env`, sem sobrescrever o ambiente), `frontend/vite.config.ts`, `e2e/support/env.ts`, `compose.yaml`, `compose.dev.yaml`, os quatro `.env.example`; testes `env.test.ts` e `security.test.ts`.
+
 ## Pendências de segurança
 Registradas pelo papel da Segurança; não são decisões.
 - `trustProxy` × rate limit: atrás do `web`, todos os usuários compartilham um bucket; o `compose.yaml` não vai para produção antes da TASK-012 (médio).

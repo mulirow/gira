@@ -14,7 +14,7 @@ services:
       context: .
       target: web
     ports:
-      - "127.0.0.1:${APP_PORT:-8080}:8080"
+      - "127.0.0.1:${APP_PORT:?Defina APP_PORT no .env}:8080"
     read_only: true
     tmpfs:
       - /tmp
@@ -34,12 +34,12 @@ services:
       target: backend
     environment:
       <<: *database-environment
-      NODE_ENV: "${NODE_ENV:-development}"
+      NODE_ENV: "${NODE_ENV:?Defina NODE_ENV no .env}"
       HOST: 0.0.0.0
       PORT: "3333"
-      LOG_LEVEL: "${LOG_LEVEL:-info}"
-      BETTER_AUTH_URL: "${APP_URL:-http://localhost:8080}"
-      FRONTEND_URL: "${APP_URL:-http://localhost:8080}"
+      LOG_LEVEL: "${LOG_LEVEL:?Defina LOG_LEVEL no .env}"
+      BETTER_AUTH_URL: "${APP_URL:?Defina APP_URL no .env}"
+      FRONTEND_URL: "${APP_URL:?Defina APP_URL no .env}"
       BETTER_AUTH_SECRET: "${BETTER_AUTH_SECRET:?Defina BETTER_AUTH_SECRET no .env}"
       GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:?Defina GOOGLE_CLIENT_ID no .env}"
       GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:?Defina GOOGLE_CLIENT_SECRET no .env}"

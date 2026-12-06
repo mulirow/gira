@@ -9,7 +9,7 @@ Produto: agenda por sala + montagem das salas disponíveis por semestre para as 
 - Converse apenas com agentes conectados a você. Respostas pela conexão: no máximo 3 linhas; detalhes vão na nota STATUS.
 
 ## Stack
-- backend/: Node 24, TypeScript, Fastify 5, Prisma 7, PostgreSQL, zod, better-auth (Google, só @ufpe.br), pino, OpenAPI.
+- backend/: Node 24, TypeScript, Fastify 5, Prisma 7, PostgreSQL, zod, better-auth (Google, só @ufpe.br e @cin.ufpe.br, domínio exato), pino, OpenAPI.
 - frontend/: React, Vite, TypeScript, React Router, TanStack Query, react-hook-form + zod, Tailwind, shadcn/ui, cliente tipado gerado do OpenAPI.
 - e2e/: Playwright. infra/observability/: Loki, Grafana Alloy, Prometheus, Grafana.
 

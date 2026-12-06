@@ -1,8 +1,8 @@
 import { defineConfig } from "@playwright/test";
+import { loadE2eEnv } from "./support/env.ts";
 
-const apiPort = 3133;
-const webPort = 4173;
-const origin = `http://127.0.0.1:${webPort}`;
+const { apiPort, webPort } = loadE2eEnv();
+const origin = `http://localhost:${webPort}`;
 const { DATABASE_URL, BETTER_AUTH_SECRET } = process.env;
 if (!DATABASE_URL || !BETTER_AUTH_SECRET) {
   throw new Error("Run `npm run test:e2e`: it starts the disposable database and sets the environment.");
@@ -40,12 +40,12 @@ export default defineConfig({
       },
     },
     {
-      command: `npm run build -w frontend && npm run preview -w frontend -- --host 127.0.0.1 --port ${webPort} --strictPort`,
+      command: `npm run build -w frontend && npm run preview -w frontend`,
       cwd: "..",
       url: `${origin}/login`,
       reuseExistingServer: false,
       timeout: 120_000,
-      env: { GIRA_API_PROXY_TARGET: `http://127.0.0.1:${apiPort}` },
+      env: { GIRA_PREVIEW_PORT: String(webPort), GIRA_API_PROXY_TARGET: `http://127.0.0.1:${apiPort}` },
     },
   ],
 });

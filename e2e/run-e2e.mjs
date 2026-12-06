@@ -3,13 +3,17 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { loadE2eEnv } from "./support/env.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 let container;
+
 let status = 1;
 
 try {
+  // Fail fast, before starting the database, when e2e/.env or a port is missing (the error names only the key).
+  loadE2eEnv();
   container = await new PostgreSqlContainer("postgres:16").withDatabase("gira_e2e").start();
   const env = {
     ...process.env,

@@ -41,10 +41,16 @@ describe("guardas estáticas de segurança do frontend", () => {
   test("vite não expõe o servidor de dev e só faz proxy de /api sem alterar a origem", () => {
     const config = read("vite.config.ts");
     expect(config).not.toMatch(/host:\s*(true|["']0\.0\.0\.0["'])|allowedHosts/);
-    expect(config).toMatch(
-      /"\/api":\s*\{\s*target:\s*process\.env\.GIRA_API_PROXY_TARGET \?\? "http:\/\/localhost:3333",\s*changeOrigin:\s*false/,
-    );
-    expect(config.match(/target:/g)).toHaveLength(1);
+    expect(config).toMatch(/"\/api":\s*\{\s*target,\s*changeOrigin:\s*false/);
+    expect(config.match(/target\b/g)?.length).toBeGreaterThan(0);
+    expect(config).toMatch(/strictPort:\s*true/);
+  });
+
+  test("vite.config.ts lê GIRA_ só pelo loadEnv, sem porta literal, sem ?? e sem mudar o envPrefix", () => {
+    const config = read("vite.config.ts");
+    expect(config).toMatch(/loadEnv\(mode, import\.meta\.dirname, "GIRA_"\)/);
+    expect(config).not.toMatch(/\?\?|\b\d{4,5}\b|envPrefix|define:|process\.env/);
+    expect(config).not.toMatch(/loadEnv\([^)]*,\s*""\)/);
   });
 
   test("o build não inlina assets (CSP sem data:) nem gera source maps", () => {
