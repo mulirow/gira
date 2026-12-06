@@ -71,3 +71,4 @@ Registradas pelo papel da Segurança; não são decisões.
 - Role do Postgres de runtime separada da de migração (hoje é o superusuário `postgres`; Humano).
 - `npm audit`: cross-spawn, minimatch e effect (dev/CLI; Humano).
 - Limite de 10/min por IP × NAT do campus (recalibrar na TASK-012).
+- Reservas sem rate limit nem limite de duração/antecedência: um usuário logado bloqueia salas por anos com PENDING (a constraint conta PENDING). Decisão do Humano: limite por `userId` em POST /api/bookings e teto de PENDING ativas/duração (alto; TASK-006).

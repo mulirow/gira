@@ -29,10 +29,18 @@ describe("GET /openapi.json", () => {
       "/api/admin/coordinations/{coordinationId}/manager-candidates",
       "/api/admin/coordinations/{coordinationId}/managers/{userId}",
       "/api/admin/coordinations/{coordinationId}/restore",
+      "/api/bookings",
+      "/api/bookings/mine",
+      "/api/bookings/review",
+      "/api/bookings/{bookingId}/approve",
+      "/api/bookings/{bookingId}/cancel",
+      "/api/bookings/{bookingId}/manager-cancel",
+      "/api/bookings/{bookingId}/reject",
       "/api/me",
       "/api/resources",
       "/api/resources/managed",
       "/api/resources/{resourceId}",
+      "/api/resources/{resourceId}/bookings",
       "/api/resources/{resourceId}/status",
       "/health",
       "/health/ready",
@@ -86,6 +94,33 @@ describe("GET /openapi.json", () => {
       expect(operation.responses["403"].content["application/json"].schema).toEqual(ref);
     }
     expect(doc.paths[base].post.responses["409"].content["application/json"].schema).toEqual(ref);
+  });
+
+  it("documents the 8 booking operations, tagged and with ErrorResponse refs", async () => {
+    const doc = await getDocument();
+    const operations = [
+      ["post", "/api/bookings"],
+      ["get", "/api/bookings/mine"],
+      ["get", "/api/bookings/review"],
+      ["post", "/api/bookings/{bookingId}/cancel"],
+      ["post", "/api/bookings/{bookingId}/approve"],
+      ["post", "/api/bookings/{bookingId}/reject"],
+      ["post", "/api/bookings/{bookingId}/manager-cancel"],
+      ["get", "/api/resources/{resourceId}/bookings"],
+    ] as const;
+    const ref = { $ref: "#/components/schemas/ErrorResponse" };
+    for (const [method, path] of operations) {
+      const operation = doc.paths[path][method];
+      expect(operation, `${method} ${path}`).toBeDefined();
+      expect(operation.tags).toEqual(["bookings"]);
+      expect(operation.responses["401"].content["application/json"].schema).toEqual(ref);
+    }
+    for (const action of ["approve", "reject", "manager-cancel"]) {
+      expect(doc.paths[`/api/bookings/{bookingId}/${action}`].post.responses["403"].content["application/json"].schema).toEqual(ref);
+    }
+    const created = doc.paths["/api/bookings"].post.responses["201"].content["application/json"].schema;
+    expect(created.properties.startsAt).toMatchObject({ type: "string" });
+    expect(created.properties).not.toHaveProperty("userId");
   });
 
   it("registers ErrorResponse as a component", async () => {
