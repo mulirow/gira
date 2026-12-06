@@ -9,10 +9,16 @@ type Event = "booking.requested" | "booking.approved" | "booking.rejected" | "bo
 type By = "requester" | "manager";
 
 export function createBookingsController(deps: service.BookingDeps) {
-  // Logged only after success; ids only (no reason, name or e-mail).
-  function logEvent(request: FastifyRequest, event: Event, booking: { id: string; resourceId: string }, by: By) {
+  // Logged only after success; ids and the number of days only (no dates, reason, name or e-mail).
+  function logEvent(
+    request: FastifyRequest,
+    event: Event,
+    booking: { id: string; resourceId: string },
+    by: By,
+    extra: { daysCount?: number } = {},
+  ) {
     const userId = requireActor(request).userId;
-    request.log.info({ event, bookingId: booking.id, resourceId: booking.resourceId, by, userId }, event);
+    request.log.info({ event, bookingId: booking.id, resourceId: booking.resourceId, by, userId, ...extra }, event);
   }
 
   // Denials are audited too; the error still reaches the error handler.
@@ -34,7 +40,7 @@ export function createBookingsController(deps: service.BookingDeps) {
   return {
     async request(request: FastifyRequest, body: BookingRequest) {
       const booking = await run(request, { resourceId: body.resourceId }, (actor) => service.requestBooking(deps, actor, body));
-      logEvent(request, "booking.requested", booking, "requester");
+      logEvent(request, "booking.requested", booking, "requester", { daysCount: booking.days.length });
       return booking;
     },
 

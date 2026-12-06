@@ -18,10 +18,12 @@ const dateTimeSchema = z.codec(z.date(), z.iso.datetime(), {
 });
 
 // Input schemas are strict: userId, status or coordinationId in a body are a 400, never applied.
+// 1 to 31 days: the cap also bounds the size of the creation transaction. Slot ids, status and the
+// room of each day never come from the client.
+const requestDaySchema = z.strictObject({ startsAt: requestDateTimeSchema, endsAt: requestDateTimeSchema });
 export const createBookingBodySchema = z.strictObject({
   resourceId: idSchema,
-  startsAt: requestDateTimeSchema,
-  endsAt: requestDateTimeSchema,
+  days: z.array(requestDaySchema).min(1).max(31),
 });
 export const bookingParamsSchema = z.strictObject({ bookingId: idSchema });
 // Actions without payload accept no field at all (body may be absent).
@@ -37,6 +39,8 @@ export const availabilityQuerySchema = z.strictObject({
 });
 
 // Output schemas: plain z.object, so anything outside the contract (e.g. userId) is stripped.
+const bookingDaySchema = z.object({ startsAt: dateTimeSchema, endsAt: dateTimeSchema });
+
 export const bookingSchema = z.object({
   id: z.string(),
   resourceId: z.string(),
@@ -45,6 +49,7 @@ export const bookingSchema = z.object({
   status: z.enum(BOOKING_STATUSES),
   rejectionReason: z.string().nullable(),
   createdAt: dateTimeSchema,
+  days: z.array(bookingDaySchema),
 });
 
 export const myBookingListSchema = z.array(

@@ -18,6 +18,7 @@ const view: BookingView = {
   status: "PENDING",
   rejectionReason: null,
   createdAt: now,
+  days: [{ startsAt: new Date(now.getTime() + 24 * hour), endsAt: new Date(now.getTime() + 25 * hour) }],
 };
 const target: BookingActionTarget = {
   status: "PENDING",
@@ -40,7 +41,7 @@ function fakeDeps(overrides: Partial<BookingStore> = {}, found: Partial<BookingA
   return { bookings, users, now: () => now };
 }
 
-const period = { resourceId: "r1", startsAt: view.startsAt, endsAt: view.endsAt };
+const period = { resourceId: "r1", days: [{ startsAt: view.startsAt, endsAt: view.endsAt }] };
 
 describe("requestBooking", () => {
   it("creates with the userId of the actor", async () => {
@@ -49,27 +50,46 @@ describe("requestBooking", () => {
     expect(deps.bookings.create).toHaveBeenCalledWith({ ...period, userId: "user-1" });
   });
 
+  const day = (hoursAhead: number, length = 1) => ({
+    startsAt: new Date(now.getTime() + hoursAhead * hour),
+    endsAt: new Date(now.getTime() + (hoursAhead + length) * hour),
+  });
+
   it.each([
-    ["in the past", new Date(now.getTime() - hour), new Date(now.getTime() + hour)],
-    ["starting exactly now", now, new Date(now.getTime() + hour)],
-    ["ending at the start", view.startsAt, view.startsAt],
-    ["ending before the start", view.startsAt, new Date(view.startsAt.getTime() - hour)],
-  ])("refuses a period %s without touching the store", async (_name, startsAt, endsAt) => {
+    ["a first start in the past", [day(-1)], 0],
+    ["a first start exactly now", [day(0)], 0],
+    ["an end at the start", [day(24, 0)], 0],
+    ["an end before the start", [day(24, -1)], 0],
+    ["days that skip a day", [day(24), day(72)], 1],
+    ["a day that crosses its own day", [day(24, 20)], 0],
+    ["no days", [], 0],
+  ])("refuses %s with the day index, without touching the store", async (_name, days, dayIndex) => {
     const deps = fakeDeps();
-    await expect(service.requestBooking(deps, requester, { resourceId: "r1", startsAt, endsAt })).rejects.toMatchObject({
-      code: "BOOKING_INVALID_PERIOD",
-      statusCode: 400,
-    });
+    const error = await service.requestBooking(deps, requester, { resourceId: "r1", days }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: "BOOKING_INVALID_PERIOD", statusCode: 400, details: { dayIndex } });
     expect(deps.bookings.create).not.toHaveBeenCalled();
+  });
+
+  it("passes the validated days of several consecutive days to the store", async () => {
+    const deps = fakeDeps();
+    const days = [day(24), day(48)];
+    await service.requestBooking(deps, requester, { resourceId: "r1", days });
+    expect(deps.bookings.create).toHaveBeenCalledWith({ resourceId: "r1", days, userId: "user-1" });
   });
 
   it.each([
     ["RESOURCE_NOT_FOUND", "RESOURCE_NOT_FOUND", 404],
     ["RESOURCE_UNAVAILABLE", "RESOURCE_UNAVAILABLE", 409],
-    ["CONFLICT", "BOOKING_CONFLICT", 409],
   ] as const)("maps %s to %s", async (reason, code, statusCode) => {
     const deps = fakeDeps({ create: vi.fn(async () => ({ ok: false, reason }) as const) });
     await expect(service.requestBooking(deps, requester, period)).rejects.toMatchObject({ code, statusCode });
+  });
+
+  it("maps a conflict to BOOKING_CONFLICT with only the local day", async () => {
+    const deps = fakeDeps({ create: vi.fn(async () => ({ ok: false, reason: "CONFLICT", day: "2030-01-02" }) as const) });
+    const error = await service.requestBooking(deps, requester, period).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: "BOOKING_CONFLICT", statusCode: 409, details: { day: "2030-01-02" } });
+    expect(Object.keys((error as { details: object }).details)).toEqual(["day"]);
   });
 });
 

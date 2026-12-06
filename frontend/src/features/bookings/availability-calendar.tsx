@@ -3,7 +3,24 @@ import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useAvailability, type AvailabilityBooking } from "./api";
-import { dayKey, formatAccessibleDate, formatMonth, formatShortDateTime, formatTime, pluralize } from "./format";
+import {
+  addDays,
+  bookingTouchesDay,
+  daysInMonth,
+  EMPTY_RANGE,
+  isDayDisabled,
+  isInRange,
+  monthKey,
+  monthsToFetch,
+  partsOfKey,
+  previewRange,
+  rangeDays,
+  recifeDayKey,
+  selectDay,
+  weekdayOfKey,
+  type DayRange,
+} from "./date-range";
+import { formatAccessibleDay, formatDayRange, formatMonth, formatShortDateTime, formatTime, pluralize } from "./format";
 import { MAX_YEAR, MIN_YEAR } from "./period";
 import { BOOKING_STATUS_LABELS } from "./status-labels";
 
@@ -19,129 +36,151 @@ const WEEK_DAYS = [
 
 const emptyDay = "Nenhuma reserva pendente ou aprovada neste dia.";
 
-function moveByMonths(date: Date, amount: number) {
-  const target = new Date(date.getFullYear(), date.getMonth() + amount, 1);
-  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
-  target.setDate(Math.min(date.getDate(), lastDay));
-  return target;
-}
-
-function countByStatus(bookings: AvailabilityBooking[]) {
-  const pending = bookings.filter((booking) => booking.status === "PENDING").length;
-  return { pending, approved: bookings.filter((booking) => booking.status === "APPROVED").length };
+function moveByMonths(key: string, amount: number): string {
+  const { year, monthIndex, day } = partsOfKey(key);
+  const target = new Date(Date.UTC(year, monthIndex + amount, 1));
+  const [targetYear, targetMonth] = [target.getUTCFullYear(), target.getUTCMonth()];
+  return monthKey(targetYear, targetMonth, Math.min(day, daysInMonth(targetYear, targetMonth)));
 }
 
 function describeCounts(bookings: AvailabilityBooking[]) {
-  const { pending, approved } = countByStatus(bookings);
+  const pending = bookings.filter((booking) => booking.status === "PENDING").length;
+  const approved = bookings.filter((booking) => booking.status === "APPROVED").length;
   return `${pluralize(bookings.length, "reserva", "reservas")}: ${pluralize(pending, "pendente", "pendentes")} e ${pluralize(approved, "aprovada", "aprovadas")}.`;
 }
 
-// Shows only start, end and status of each booking (the API has no requester here).
-export function AvailabilityCalendar({ resourceId }: { resourceId: string }) {
+function periodState(key: string, range: DayRange): string {
+  if (key === range.start) return range.end ? ", início do período" : ", início e fim do período (1 dia)";
+  if (key === range.end) return ", fim do período";
+  return isInRange(key, range) ? ", no período" : "";
+}
+
+type CalendarProps = {
+  resourceId: string;
+  range: DayRange;
+  onRangeChange: (range: DayRange) => void;
+};
+
+// The period is chosen here (first click starts, second ends). Shows only start, end and status of each booking.
+export function AvailabilityCalendar({ resourceId, range, onRangeChange }: CalendarProps) {
   const uid = useId();
-  const [month, setMonth] = useState(() => {
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), 1);
+  const todayKey = recifeDayKey(new Date()) ?? "";
+  const [shown, setShown] = useState(() => {
+    const { year, monthIndex } = partsOfKey(range.start ?? todayKey);
+    return { year, monthIndex };
   });
-  const [selectedDay, setSelectedDay] = useState(() => dayKey(new Date()));
+  const [focused, setFocused] = useState(range.start ?? todayKey);
+  const [hovered, setHovered] = useState<string | null>(null);
   const dayButtons = useRef(new Map<string, HTMLButtonElement>());
   const shouldFocus = useRef(false);
 
-  const year = month.getFullYear();
-  const monthIndex = month.getMonth();
-  const availability = useAvailability(resourceId, year, monthIndex);
-  const bookings = availability.data ?? [];
-  const loading = availability.isPending;
-  const loadError = availability.isError;
+  // Hover and focus only move the preview/focus; the requests depend on the period and the shown month.
+  const [first, second] = monthsToFetch(range, shown);
+  const firstMonth = useAvailability(resourceId, first?.year ?? shown.year, first?.monthIndex ?? shown.monthIndex);
+  const secondMonth = useAvailability(resourceId, second?.year ?? shown.year, second?.monthIndex ?? shown.monthIndex, Boolean(second));
+  // A booking that crosses the month boundary comes in both responses; two active bookings never share a slot.
+  const bookings = [...new Map(
+    [...(firstMonth.data ?? []), ...(second ? (secondMonth.data ?? []) : [])].map((booking) => [`${booking.startsAt}|${booking.endsAt}|${booking.status}`, booking]),
+  ).values()];
+  const loading = firstMonth.isPending || Boolean(second && secondMonth.isPending);
+  const loadError = firstMonth.isError || Boolean(second && secondMonth.isError);
 
   useEffect(() => {
     if (!shouldFocus.current) return;
-    dayButtons.current.get(selectedDay)?.focus();
+    dayButtons.current.get(focused)?.focus();
     shouldFocus.current = false;
-  }, [month, selectedDay]);
+  }, [shown, focused]);
 
-  const firstWeekday = new Date(year, monthIndex, 1).getDay();
-  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-  const weekCount = Math.ceil((firstWeekday + daysInMonth) / 7);
+  const { year, monthIndex } = shown;
+  const firstWeekday = weekdayOfKey(monthKey(year, monthIndex));
+  const monthDays = daysInMonth(year, monthIndex);
+  const weekCount = Math.ceil((firstWeekday + monthDays) / 7);
+  const visible = previewRange(range, hovered);
+  const bookingsOf = (key: string) => bookings.filter((booking) => bookingTouchesDay(booking, key));
 
-  function bookingsForDay(date: Date) {
-    const startOfDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-    const endOfDay = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
-    return bookings.filter((booking) => new Date(booking.startsAt) < endOfDay && new Date(booking.endsAt) > startOfDay);
-  }
-
-  const selectedDate = new Date(`${selectedDay}T00:00:00`);
-  const selectedBookings = bookingsForDay(selectedDate);
-
-  function selectDate(date: Date) {
-    // Years outside 2000-2100 are never requested (the backend would misread them).
-    if (date.getFullYear() < MIN_YEAR || date.getFullYear() > MAX_YEAR) return false;
-    if (date.getFullYear() !== year || date.getMonth() !== monthIndex) {
-      setMonth(new Date(date.getFullYear(), date.getMonth(), 1));
-    }
-    setSelectedDay(dayKey(date));
+  // Years outside 2000-2100 are never requested (the backend would misread them).
+  function moveFocus(key: string) {
+    const target = partsOfKey(key);
+    if (target.year < MIN_YEAR || target.year > MAX_YEAR) return false;
+    setShown({ year: target.year, monthIndex: target.monthIndex });
+    setFocused(key);
     return true;
   }
 
-  function onDayKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, date: Date) {
-    const { key, shiftKey } = event;
-    const [y, m, d] = [date.getFullYear(), date.getMonth(), date.getDate()];
-    const targets: Record<string, Date> = {
-      ArrowLeft: new Date(y, m, d - 1),
-      ArrowRight: new Date(y, m, d + 1),
-      ArrowUp: new Date(y, m, d - 7),
-      ArrowDown: new Date(y, m, d + 7),
-      Home: new Date(y, m, d - date.getDay()),
-      End: new Date(y, m, d + 6 - date.getDay()),
-      PageUp: moveByMonths(date, shiftKey ? -12 : -1),
-      PageDown: moveByMonths(date, shiftKey ? 12 : 1),
-    };
-    const target = targets[key];
-    if (!target) return;
-    event.preventDefault();
-    shouldFocus.current = true;
-    if (!selectDate(target)) shouldFocus.current = false;
+  function chooseDay(key: string) {
+    if (isDayDisabled(key, range, todayKey)) return;
+    setFocused(key);
+    setHovered(null);
+    onRangeChange(selectDay(range, key));
   }
 
-  const announcement = loading
-    ? `Carregando reservas para ${formatAccessibleDate(selectedDate)}.`
-    : loadError
-      ? `Não foi possível carregar as reservas para ${formatAccessibleDate(selectedDate)}.`
-      : `${formatAccessibleDate(selectedDate)}. ${describeCounts(selectedBookings)}`;
+  function onDayKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, key: string) {
+    const { shiftKey } = event;
+    const targets: Record<string, string> = {
+      ArrowLeft: addDays(key, -1),
+      ArrowRight: addDays(key, 1),
+      ArrowUp: addDays(key, -7),
+      ArrowDown: addDays(key, 7),
+      Home: addDays(key, -weekdayOfKey(key)),
+      End: addDays(key, 6 - weekdayOfKey(key)),
+      PageUp: moveByMonths(key, shiftKey ? -12 : -1),
+      PageDown: moveByMonths(key, shiftKey ? 12 : 1),
+    };
+    const target = targets[event.key];
+    if (!target) return;
+    event.preventDefault();
+    shouldFocus.current = moveFocus(target);
+  }
 
-  const todayKey = dayKey(new Date());
+  const days = range.start ? rangeDays(range) : [focused];
+  const periodLabel = range.start ? formatDayRange(range.start, range.end ?? range.start) : null;
+  const listedBookings = days.flatMap(bookingsOf);
+  const announcement = loading
+    ? "Carregando reservas."
+    : loadError
+      ? "Não foi possível carregar as reservas."
+      : periodLabel
+        ? `Período de ${periodLabel}, ${pluralize(days.length, "dia", "dias")}. ${describeCounts(listedBookings)}`
+        : `${formatAccessibleDay(days[0] ?? focused)}. ${describeCounts(listedBookings)}`;
+
   const headingId = `${uid}-heading`;
+  const stepMonth = (amount: number) => moveFocus(monthKey(year, monthIndex + amount));
 
   return (
     <section aria-labelledby={headingId} className="space-y-3 rounded-lg border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={headingId} className="font-semibold">
-          Reservas existentes
+          Período e reservas existentes
         </h2>
         <div role="group" aria-label="Navegação entre meses" className="flex items-center gap-1">
-          <Button type="button" variant="outline" size="icon" className="size-9" aria-label="Mês anterior" onClick={() => selectDate(new Date(year, monthIndex - 1, 1))}>
+          <Button type="button" variant="outline" size="icon" className="size-9" aria-label="Mês anterior" onClick={() => stepMonth(-1)}>
             <ChevronLeftIcon aria-hidden="true" />
           </Button>
           <p aria-live="polite" className="min-w-32 text-center text-sm font-medium capitalize">
-            {formatMonth(month)}
+            {formatMonth(year, monthIndex)}
           </p>
-          <Button type="button" variant="outline" size="icon" className="size-9" aria-label="Próximo mês" onClick={() => selectDate(new Date(year, monthIndex + 1, 1))}>
+          <Button type="button" variant="outline" size="icon" className="size-9" aria-label="Próximo mês" onClick={() => stepMonth(1)}>
             <ChevronRightIcon aria-hidden="true" />
           </Button>
         </div>
       </div>
 
-      <div role="group" aria-label="Legenda do calendário" className="flex gap-4 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1">
-          <i className="size-2 rounded-full border border-amber-600 bg-amber-300" aria-hidden="true" /> Pendente
-        </span>
-        <span className="flex items-center gap-1">
-          <i className="size-2 rounded-full bg-emerald-700" aria-hidden="true" /> Aprovada
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <div role="group" aria-label="Legenda do calendário" className="flex gap-4">
+          <span className="flex items-center gap-1">
+            <i className="size-2 rounded-full border border-amber-600 bg-amber-300" aria-hidden="true" /> Pendente
+          </span>
+          <span className="flex items-center gap-1">
+            <i className="size-2 rounded-full bg-emerald-700" aria-hidden="true" /> Aprovada
+          </span>
+        </div>
+        <Button type="button" variant="ghost" size="sm" disabled={!range.start} onClick={() => onRangeChange(EMPTY_RANGE)}>
+          Limpar datas
+        </Button>
       </div>
 
       <p id={`${uid}-instructions`} className="sr-only">
-        Use as setas para navegar entre os dias, Home e End para ir ao início ou fim da semana, e Page Up ou Page Down para mudar de mês. Shift mais Page Up ou Page Down muda de ano.
+        Escolha o primeiro dia e depois o último dia do período. Use as setas para navegar entre os dias, Home e End para ir ao início ou fim da semana, e Page Up ou Page Down para mudar de mês. Shift mais Page Up ou Page Down muda de ano.
       </p>
       <div role="grid" aria-labelledby={headingId} aria-describedby={`${uid}-instructions`} className="space-y-1">
         <div role="row" className="grid grid-cols-7 text-center text-xs text-muted-foreground">
@@ -152,35 +191,42 @@ export function AvailabilityCalendar({ resourceId }: { resourceId: string }) {
           ))}
         </div>
         {Array.from({ length: weekCount }, (_, week) => (
-          <div role="row" className="grid grid-cols-7 gap-1" key={week}>
+          <div role="row" className="grid grid-cols-7" key={week}>
             {Array.from({ length: 7 }, (_, weekday) => {
               const day = week * 7 + weekday - firstWeekday + 1;
-              if (day < 1 || day > daysInMonth) {
+              if (day < 1 || day > monthDays) {
                 return <div role="gridcell" aria-disabled="true" key={`empty-${weekday}`} />;
               }
-              const date = new Date(year, monthIndex, day);
-              const key = dayKey(date);
-              const dayBookings = bookingsForDay(date);
-              const isSelected = key === selectedDay;
+              const key = monthKey(year, monthIndex, day);
+              const dayBookings = bookingsOf(key);
+              const disabled = isDayDisabled(key, range, todayKey);
+              const inPeriod = isInRange(key, visible);
+              const isStart = key === visible.start;
+              const isEnd = key === (visible.end ?? visible.start);
               const isToday = key === todayKey;
               return (
-                <div role="gridcell" aria-selected={isSelected} key={key}>
+                <div role="gridcell" aria-selected={isInRange(key, range)} key={key} className={cn("py-0.5", inPeriod && "bg-accent", isStart && "rounded-l-md", isEnd && "rounded-r-md")}>
                   <button
                     ref={(element) => {
                       if (element) dayButtons.current.set(key, element);
                       else dayButtons.current.delete(key);
                     }}
                     type="button"
-                    tabIndex={isSelected ? 0 : -1}
-                    aria-label={`${formatAccessibleDate(date)}${isToday ? ", hoje" : ""}. ${describeCounts(dayBookings)}`}
+                    tabIndex={key === focused ? 0 : -1}
+                    aria-disabled={disabled}
+                    aria-label={`${formatAccessibleDay(key)}${isToday ? ", hoje" : ""}${periodState(key, range)}. ${describeCounts(dayBookings)}`}
                     aria-current={isToday ? "date" : undefined}
                     className={cn(
-                      "flex h-11 w-full flex-col items-center justify-center rounded-md border border-transparent text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none hover:bg-accent",
+                      "flex h-11 w-full flex-col items-center justify-center rounded-md border border-transparent text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
+                      !disabled && "hover:bg-accent",
+                      disabled && "cursor-not-allowed text-muted-foreground/50",
                       isToday && "font-bold",
-                      isSelected && "border-foreground bg-accent",
+                      (isStart || isEnd) && "bg-foreground text-background hover:bg-foreground",
                     )}
-                    onClick={() => setSelectedDay(key)}
-                    onKeyDown={(event) => onDayKeyDown(event, date)}
+                    onClick={() => chooseDay(key)}
+                    onMouseEnter={() => setHovered(key)}
+                    onMouseLeave={() => setHovered(null)}
+                    onKeyDown={(event) => onDayKeyDown(event, key)}
                   >
                     <span aria-hidden="true">{day}</span>
                     {dayBookings.length > 0 && (
@@ -209,33 +255,43 @@ export function AvailabilityCalendar({ resourceId }: { resourceId: string }) {
         {announcement}
       </p>
 
-      <div aria-busy={loading} className="space-y-2">
-        <h3 className="text-sm font-medium">{formatAccessibleDate(selectedDate)}</h3>
+      <div aria-busy={loading} className="space-y-3">
         {loading ? (
           <p className="text-sm text-muted-foreground">Carregando reservas...</p>
         ) : loadError ? (
           <p className="text-sm text-destructive">Não foi possível carregar as reservas desta sala.</p>
-        ) : selectedBookings.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{emptyDay}</p>
         ) : (
-          <ul className="grid gap-1 text-sm">
-            {selectedBookings.map((booking, index) => {
-              const start = new Date(booking.startsAt);
-              const end = new Date(booking.endsAt);
-              const interval =
-                dayKey(start) !== dayKey(end)
-                  ? `${formatShortDateTime(start)} – ${formatShortDateTime(end)}`
-                  : `${formatTime(start)} – ${formatTime(end)}`;
-              return (
-                <li key={`${booking.startsAt}-${index}`} className="flex items-center justify-between gap-2">
-                  <time>{interval}</time>
-                  <span>{BOOKING_STATUS_LABELS[booking.status]}</span>
-                </li>
-              );
-            })}
-          </ul>
+          days.map((key) => <DayBookings key={key} dayKey={key} bookings={bookingsOf(key)} />)
         )}
       </div>
     </section>
+  );
+}
+
+function DayBookings({ dayKey, bookings }: { dayKey: string; bookings: AvailabilityBooking[] }) {
+  return (
+    <div className="space-y-1">
+      <h3 className="text-sm font-medium">{formatAccessibleDay(dayKey)}</h3>
+      {bookings.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{emptyDay}</p>
+      ) : (
+        <ul className="grid gap-1 text-sm">
+          {bookings.map((booking, index) => {
+            const start = new Date(booking.startsAt);
+            const end = new Date(booking.endsAt);
+            const interval =
+              recifeDayKey(start) !== recifeDayKey(end)
+                ? `${formatShortDateTime(start)} – ${formatShortDateTime(end)}`
+                : `${formatTime(start)} – ${formatTime(end)}`;
+            return (
+              <li key={`${booking.startsAt}-${index}`} className="flex items-center justify-between gap-2">
+                <time>{interval}</time>
+                <span>{BOOKING_STATUS_LABELS[booking.status]}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }

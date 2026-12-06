@@ -1,15 +1,14 @@
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
-import { formatPeriod } from "./format";
-import { BOOKING_STATUS_LABELS, BOOKING_STATUS_VARIANTS, type BookingStatus } from "./status-labels";
+import { formatDayLine, formatDayRange, formatPeriod } from "./format";
+import { recifeDayKey } from "./date-range";
+import type { MyBooking } from "./api";
+import { BOOKING_STATUS_LABELS, BOOKING_STATUS_VARIANTS } from "./status-labels";
 
+// Derived from the generated schema; the review queue's bookings fit the same shape.
 type BookingCardProps = {
-  booking: {
-    startsAt: string;
-    endsAt: string;
-    status: BookingStatus;
-    rejectionReason: string | null;
-    resource: { name: string; coordinationName: string };
+  booking: Pick<MyBooking, "startsAt" | "endsAt" | "days" | "status" | "rejectionReason"> & {
+    resource: Pick<MyBooking["resource"], "name" | "coordinationName">;
   };
   children?: ReactNode;
 };
@@ -25,11 +24,29 @@ export function BookingCard({ booking, children }: BookingCardProps) {
         </div>
         <Badge variant={BOOKING_STATUS_VARIANTS[booking.status]}>{BOOKING_STATUS_LABELS[booking.status]}</Badge>
       </div>
-      <p className="text-sm">{formatPeriod(booking.startsAt, booking.endsAt)}</p>
+      <BookingDays booking={booking} />
       {booking.status === "REJECTED" && booking.rejectionReason && (
         <p className="text-sm whitespace-pre-line break-words">Motivo: {booking.rejectionReason}</p>
       )}
       {children}
     </li>
+  );
+}
+
+function BookingDays({ booking }: { booking: BookingCardProps["booking"] }) {
+  const { days } = booking;
+  if (days.length < 2) return <p className="text-sm">{formatPeriod(booking.startsAt, booking.endsAt)}</p>;
+  // Each slot belongs to the day it starts on (an end at midnight still reads as 24:00 of that day).
+  const first = recifeDayKey(new Date(days[0]?.startsAt ?? ""));
+  const last = recifeDayKey(new Date(days[days.length - 1]?.startsAt ?? ""));
+  return (
+    <div className="space-y-1 text-sm">
+      {first && last && <p className="font-medium">{formatDayRange(first, last)}</p>}
+      <ul>
+        {days.map((day) => (
+          <li key={day.startsAt}>{formatDayLine(day.startsAt, day.endsAt)}</li>
+        ))}
+      </ul>
+    </div>
   );
 }

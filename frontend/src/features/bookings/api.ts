@@ -11,11 +11,11 @@ export type MyBooking = Json<paths["/api/bookings/mine"]["get"]["responses"][200
 export type ReviewBooking = Json<paths["/api/bookings/review"]["get"]["responses"][200]>[number];
 export type AvailabilityBooking = Json<paths["/api/resources/{resourceId}/bookings"]["get"]["responses"][200]>[number];
 
-export function useAvailability(resourceId: string, year: number, monthIndex: number) {
+export function useAvailability(resourceId: string, year: number, monthIndex: number, enabled = true) {
   const month = monthParam(year, monthIndex);
   return useQuery({
     queryKey: ["bookings", "availability", resourceId, month],
-    enabled: month !== null,
+    enabled: enabled && month !== null,
     // The Query signal cancels the previous request when the month or the room changes.
     queryFn: async ({ signal }) => {
       const { data } = await client.GET("/api/resources/{resourceId}/bookings", {
@@ -69,9 +69,10 @@ function useBookingMutation<TVariables, TResult = unknown>(mutationFn: (variable
 export type BookingRequestBody = RequestBody<paths["/api/bookings"]["post"]>;
 
 export function useRequestBooking() {
-  return useBookingMutation(async ({ resourceId, startsAt, endsAt }: BookingRequestBody) => {
-    // Only these three fields: the backend decides who the requester is and the initial status.
-    await client.POST("/api/bookings", { body: { resourceId: idSchema.parse(resourceId), startsAt, endsAt } });
+  return useBookingMutation(async ({ resourceId, days }: BookingRequestBody) => {
+    // Only these fields: the backend decides who the requester is and the initial status.
+    const body = { resourceId: idSchema.parse(resourceId), days: days.map(({ startsAt, endsAt }) => ({ startsAt, endsAt })) };
+    await client.POST("/api/bookings", { body });
   });
 }
 

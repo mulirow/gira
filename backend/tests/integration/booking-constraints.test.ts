@@ -25,13 +25,21 @@ type Status = "PENDING" | "APPROVED" | "REJECTED" | "CANCELED";
 async function setup() {
   const [resource, user] = await Promise.all([createResource(), createUser()]);
   const base = { resourceId: resource.id, userId: user.id };
-  const book = (startHour: number, endHour: number, status: Status = "PENDING", resourceId = resource.id) =>
-    prisma.booking.create({ data: { ...base, resourceId, startsAt: at(startHour), endsAt: at(endHour), status } });
+  // The rule lives on the days: every "book" is a request with one slot (the parent booking spans at least an hour).
+  const book = async (startHour: number, endHour: number, status: Status = "PENDING", resourceId = resource.id) => {
+    const parentEnd = Math.max(endHour, startHour + 1);
+    const booking = await prisma.booking.create({
+      data: { ...base, resourceId, startsAt: at(startHour), endsAt: at(parentEnd), status },
+    });
+    return prisma.bookingSlot.create({
+      data: { bookingId: booking.id, resourceId, startsAt: at(startHour), endsAt: at(endHour), status },
+    });
+  };
   const attempt = (promise: Promise<unknown>) => promise.then(() => undefined, (e: unknown) => e);
   return { resource, user, book, attempt };
 }
 
-describe("Booking no-overlap constraint", () => {
+describe("Booking_no_overlap constraint (on BookingSlot)", () => {
   it.each([
     { name: "exact", start: 10, end: 12 },
     { name: "partial (starts inside)", start: 11, end: 13 },
@@ -89,10 +97,10 @@ describe("Booking no-overlap constraint", () => {
       await book(10, 12, "APPROVED");
       const revived = await book(11, 13, inactive);
 
-      const error = await attempt(prisma.booking.update({ where: { id: revived.id }, data: { status: "PENDING" } }));
+      const error = await attempt(prisma.bookingSlot.update({ where: { id: revived.id }, data: { status: "PENDING" } }));
 
       expect(isBookingOverlapViolation(error)).toBe(true);
-      expect((await prisma.booking.findUniqueOrThrow({ where: { id: revived.id } })).status).toBe(inactive);
+      expect((await prisma.bookingSlot.findUniqueOrThrow({ where: { id: revived.id } })).status).toBe(inactive);
     },
   );
 
@@ -102,7 +110,7 @@ describe("Booking no-overlap constraint", () => {
     const later = await book(14, 15);
 
     const error = await attempt(
-      prisma.booking.update({ where: { id: later.id }, data: { startsAt: at(11), endsAt: at(13) } }),
+      prisma.bookingSlot.update({ where: { id: later.id }, data: { startsAt: at(11), endsAt: at(13) } }),
     );
 
     expect(isBookingOverlapViolation(error)).toBe(true);
@@ -113,20 +121,20 @@ describe("Booking no-overlap constraint", () => {
     const booking = await book(10, 12);
 
     await expect(
-      prisma.booking.update({ where: { id: booking.id }, data: { status: "APPROVED", endsAt: at(13) } }),
+      prisma.bookingSlot.update({ where: { id: booking.id }, data: { status: "APPROVED", endsAt: at(13) } }),
     ).resolves.toBeDefined();
   });
 
   it("frees the slot after a booking is canceled", async () => {
     const { book } = await setup();
     const booking = await book(10, 12, "APPROVED");
-    await prisma.booking.update({ where: { id: booking.id }, data: { status: "CANCELED" } });
+    await prisma.bookingSlot.update({ where: { id: booking.id }, data: { status: "CANCELED" } });
 
     await expect(book(10, 12)).resolves.toBeDefined();
   });
 });
 
-describe("Booking valid-period CHECK", () => {
+describe("BookingSlot valid-period CHECK", () => {
   it.each([
     { name: "endsAt = startsAt", start: 10, end: 10 },
     { name: "endsAt < startsAt", start: 12, end: 10 },
@@ -142,11 +150,29 @@ describe("Booking valid-period CHECK", () => {
     const { book, attempt } = await setup();
     const booking = await book(10, 12);
 
-    const error = await attempt(prisma.booking.update({ where: { id: booking.id }, data: { endsAt: at(10) } }));
+    const error = await attempt(prisma.bookingSlot.update({ where: { id: booking.id }, data: { endsAt: at(10) } }));
 
     expect(error).toBeDefined();
     expect(isBookingOverlapViolation(error)).toBe(false);
-    expect((await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } })).endsAt).toEqual(at(12));
+    expect((await prisma.bookingSlot.findUniqueOrThrow({ where: { id: booking.id } })).endsAt).toEqual(at(12));
+  });
+});
+
+describe("constraint placement", () => {
+  it("exists only on BookingSlot (and Booking keeps the valid-period CHECK)", async () => {
+    const overlap = await prisma.$queryRaw<{ table: string }[]>`
+      SELECT conrelid::regclass::text AS "table" FROM pg_constraint WHERE conname = 'Booking_no_overlap'`;
+    expect(overlap).toEqual([{ table: '"BookingSlot"' }]);
+    const checks = await prisma.$queryRaw<{ name: string }[]>`
+      SELECT conname AS name FROM pg_constraint WHERE conname IN ('Booking_valid_period', 'BookingSlot_valid_period') ORDER BY 1`;
+    expect(checks.map((row) => row.name)).toEqual(["BookingSlot_valid_period", "Booking_valid_period"]);
+  });
+
+  it("removes the slots with their booking (cascade)", async () => {
+    const { book } = await setup();
+    const slot = await book(10, 12);
+    await prisma.booking.delete({ where: { id: slot.bookingId } });
+    expect(await prisma.bookingSlot.count()).toBe(0);
   });
 });
 

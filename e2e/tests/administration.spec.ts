@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { createBookingFixture, createUser } from "../support/fixtures.ts";
 import { prisma, signInAs, uid } from "../support/sessions.ts";
 
@@ -134,4 +134,53 @@ test("gestor cadastra, edita e exclui sala, e o catálogo aplica os filtros", as
   await page.getByRole("button", { name: "Confirmar exclusão" }).click();
   await expect(page.getByText("Sala excluída.")).toBeVisible();
   await expect(page.getByText(updatedName)).toHaveCount(0);
+});
+
+// On 390px the links live in the "Menu" sheet.
+async function adminsLink(page: Page) {
+  await expect(page.getByRole("button", { name: "Menu do usuário" })).toBeVisible();
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  if (await menu.isVisible()) await menu.click();
+  return page.getByRole("link", { name: "Administradores" });
+}
+
+test("admin concede e revoga o papel de outro usuário pela busca, e o efeito vale na próxima navegação", async ({ page, context }) => {
+  const adminA = await createUser({ name: "Admin A", isAdmin: true });
+  const userB = await createUser({ name: `Pessoa B ${uid()}` });
+
+  // Nobody gets admin through the auth API (isAdmin is not an input field).
+  await signInAs(context, userB.id);
+  await page.goto("/dashboard");
+  await expect(await adminsLink(page)).toHaveCount(0);
+  const attempt = await context.request.post("/api/auth/update-user", { data: { isAdmin: true }, headers: { origin: new URL(page.url()).origin } });
+  expect(attempt.status(), "o pedido passou pelo CSRF e chegou ao better-auth").not.toBe(403);
+  expect((await prisma.user.findUniqueOrThrow({ where: { id: userB.id } })).isAdmin).toBe(false);
+
+  await signInAs(context, adminA.id);
+  await page.goto("/admin/users");
+  await expect(page.getByRole("heading", { name: "Administradores", level: 1 })).toBeVisible();
+  const search = page.getByRole("search", { name: "Buscar usuário" });
+  await search.getByLabel("Buscar usuário por nome ou e-mail").fill(userB.email);
+  await search.getByRole("button", { name: "Buscar" }).click();
+  await page.getByRole("button", { name: `Tornar ${userB.name} administrador` }).click();
+  await page.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await expect(page.getByText("Usuário agora é administrador.")).toBeVisible();
+  await expect(page.getByRole("button", { name: `Remover administrador ${userB.name}` })).toBeVisible();
+
+  await signInAs(context, userB.id);
+  await page.goto("/dashboard");
+  await expect(await adminsLink(page)).toBeVisible();
+
+  await signInAs(context, adminA.id);
+  await page.goto("/admin/users");
+  await page.getByRole("button", { name: `Remover administrador ${userB.name}` }).click();
+  await page.getByRole("button", { name: "Confirmar remoção" }).click();
+  await expect(page.getByText("Acesso de administrador removido.")).toBeVisible();
+
+  await signInAs(context, userB.id);
+  await page.goto("/dashboard");
+  await expect(page.getByRole("heading", { name: "Minhas solicitações", level: 1 })).toBeVisible();
+  await expect(await adminsLink(page)).toHaveCount(0);
+  await page.goto("/admin/users");
+  await expect(page).toHaveURL(/\/dashboard$/);
 });

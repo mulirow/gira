@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createSessionFactory } from "../support/auth.js";
 import { disconnectTestPrisma, getTestPrisma, resetDatabase } from "../support/database.js";
-import { createCoordination, createResource, createUser } from "../support/factories.js";
+import { createBooking, createCoordination, createResource, createUser } from "../support/factories.js";
 import { buildTestApp } from "./helpers.js";
 
 const prisma = getTestPrisma();
@@ -72,18 +72,19 @@ describe("GET /api/resources/:resourceId/bookings", () => {
     const beyond = { startsAt: "2031-02-10T13:00:00.000Z", endsAt: "2031-02-10T14:00:00.000Z", status: "PENDING" as const };
     const before = { startsAt: "2030-12-30T22:00:00.000Z", endsAt: "2030-12-30T23:00:00.000Z", status: "PENDING" as const };
     const userId = requester.id;
-    await prisma.booking.createMany({
-      data: [
-        { userId, resourceId: resource.id, ...approved },
-        { userId, resourceId: resource.id, ...pending },
-        { userId, resourceId: resource.id, ...date, status: "CANCELED" },
-        { userId, resourceId: resource.id, ...date, status: "REJECTED" },
-        { userId, resourceId: other.id, ...date, status: "PENDING" },
-        { userId, resourceId: resource.id, ...edge },
-        { userId, resourceId: resource.id, ...beyond },
-        { userId, resourceId: resource.id, ...before },
-      ],
-    });
+    const rows = [
+      { resourceId: resource.id, ...approved },
+      { resourceId: resource.id, ...pending },
+      { resourceId: resource.id, ...date, status: "CANCELED" as const },
+      { resourceId: resource.id, ...date, status: "REJECTED" as const },
+      { resourceId: other.id, ...date, status: "PENDING" as const },
+      { resourceId: resource.id, ...edge },
+      { resourceId: resource.id, ...beyond },
+      { resourceId: resource.id, ...before },
+    ];
+    for (const row of rows) {
+      await createBooking(prisma, { ...row, userId, startsAt: new Date(row.startsAt), endsAt: new Date(row.endsAt) });
+    }
 
     const res = await get(resource.id, "2031-01");
     expect(res.statusCode).toBe(200);
@@ -94,7 +95,7 @@ describe("GET /api/resources/:resourceId/bookings", () => {
   it("includes a booking that starts in the previous day's window (month boundary)", async () => {
     const { requester, resource, get } = await scenario();
     const slot = { startsAt: "2031-01-31T10:00:00.000Z", endsAt: "2031-01-31T11:00:00.000Z", status: "APPROVED" as const };
-    await prisma.booking.create({ data: { userId: requester.id, resourceId: resource.id, ...slot } });
+    await createBooking(prisma, { userId: requester.id, resourceId: resource.id, status: slot.status, startsAt: new Date(slot.startsAt), endsAt: new Date(slot.endsAt) });
     expect((await get(resource.id, "2031-02")).json()).toEqual([slot]);
     expect((await get(resource.id, "2031-03")).json()).toEqual([]);
   });

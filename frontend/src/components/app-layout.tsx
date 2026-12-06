@@ -12,6 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useDropAdminDataWithoutRole } from "@/features/admins/api";
 import { SignOutButton } from "@/features/auth/sign-out-button";
 import { useMe } from "@/features/auth/use-me";
 
@@ -30,6 +31,8 @@ function NavLinks({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => 
 
 export function AppLayout() {
   const { data: me } = useMe();
+  // Admin data (e-mails) must not outlive the role, whichever screen the person is on.
+  useDropAdminDataWithoutRole();
   const [menuOpen, setMenuOpen] = useState(false);
   if (!me) return null;
 
@@ -43,7 +46,12 @@ export function AppLayout() {
           { to: "/resources/manage", label: "Gerenciar salas" },
         ]
       : []),
-    ...(me.isAdmin ? [{ to: "/admin/coordinations", label: "Coordenações" }] : []),
+    ...(me.isAdmin
+      ? [
+          { to: "/admin/coordinations", label: "Coordenações" },
+          { to: "/admin/users", label: "Administradores" },
+        ]
+      : []),
   ];
 
   return (

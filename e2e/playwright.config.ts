@@ -17,8 +17,16 @@ export default defineConfig({
   retries: 0,
   use: { baseURL: origin, browserName: "chromium", timezoneId: "America/Recife", locale: "pt-BR", trace: "retain-on-failure" },
   projects: [
-    { name: "mobile", use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
-    { name: "desktop", use: { viewport: { width: 1280, height: 800 } } },
+    { name: "mobile", testIgnore: /exclusive\.spec\.ts/, use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
+    { name: "desktop", testIgnore: /exclusive\.spec\.ts/, use: { viewport: { width: 1280, height: 800 } } },
+    // Tests that need the whole database to themselves (e.g. "only one admin") run alone, after everything else.
+    {
+      name: "exclusive-mobile",
+      testMatch: /exclusive\.spec\.ts/,
+      dependencies: ["mobile", "desktop"],
+      use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+    },
+    { name: "exclusive-desktop", testMatch: /exclusive\.spec\.ts/, dependencies: ["exclusive-mobile"], use: { viewport: { width: 1280, height: 800 } } },
   ],
   webServer: [
     {

@@ -25,11 +25,12 @@ const screens = [
   ["/resources", "Catálogo de salas"],
   ["/resources/manage", "Gerenciar salas"],
   ["/admin/coordinations", "Coordenações e gestores"],
+  ["/admin/users", "Administradores"],
   ["/bookings", "Solicitar reserva"],
   ["/review", "Solicitações de reserva"],
 ] as const;
 
-test("nenhuma tela das 7 principais tem rolagem horizontal", async ({ page, context }) => {
+test("nenhuma tela das 8 principais tem rolagem horizontal", async ({ page, context }) => {
   const { manager } = await createBookingFixture();
   await prisma.user.update({ where: { id: manager.id }, data: { isAdmin: true } });
 

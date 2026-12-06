@@ -21,6 +21,7 @@ function booking(id: string, startsAt: string, overrides: Record<string, unknown
     resourceId: "r1",
     startsAt,
     endsAt: end,
+    days: [{ startsAt, endsAt: end }],
     status: "PENDING",
     rejectionReason: null,
     createdAt: "2030-06-01T00:00:00.000Z",

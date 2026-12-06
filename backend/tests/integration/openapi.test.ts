@@ -29,6 +29,9 @@ describe("GET /openapi.json", () => {
       "/api/admin/coordinations/{coordinationId}/manager-candidates",
       "/api/admin/coordinations/{coordinationId}/managers/{userId}",
       "/api/admin/coordinations/{coordinationId}/restore",
+      "/api/admin/users",
+      "/api/admin/users/admins",
+      "/api/admin/users/{userId}/admin",
       "/api/bookings",
       "/api/bookings/mine",
       "/api/bookings/review",
@@ -131,6 +134,29 @@ describe("GET /openapi.json", () => {
       expect(body.content["application/json"].schema).toEqual({ type: "object", properties: {}, additionalProperties: false });
     }
     expect(doc.paths["/api/bookings/{bookingId}/reject"].post.requestBody.required).toBe(true);
+  });
+
+  it("documents the 4 admin user operations, tagged, with the role body optional", async () => {
+    const doc = await getDocument();
+    const operations = [
+      ["get", "/api/admin/users/admins"],
+      ["get", "/api/admin/users"],
+      ["put", "/api/admin/users/{userId}/admin"],
+      ["delete", "/api/admin/users/{userId}/admin"],
+    ] as const;
+    const ref = { $ref: "#/components/schemas/ErrorResponse" };
+    for (const [method, path] of operations) {
+      const operation = doc.paths[path][method];
+      expect(operation, `${method} ${path}`).toBeDefined();
+      expect(operation.tags).toEqual(["admin-users"]);
+      expect(operation.responses["401"].content["application/json"].schema).toEqual(ref);
+      expect(operation.responses["403"].content["application/json"].schema).toEqual(ref);
+    }
+    expect(doc.paths["/api/admin/users/{userId}/admin"].put.requestBody.required).toBe(false);
+    expect(doc.paths["/api/admin/users/{userId}/admin"].delete.requestBody.required).toBe(false);
+    expect(doc.paths["/api/admin/users/{userId}/admin"].delete.responses["409"].content["application/json"].schema).toEqual(ref);
+    const user = doc.paths["/api/admin/users/{userId}/admin"].put.responses["200"].content["application/json"].schema;
+    expect(Object.keys(user.properties).sort()).toEqual(["email", "id", "isAdmin", "name"]);
   });
 
   it("registers ErrorResponse as a component", async () => {
