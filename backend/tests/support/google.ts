@@ -11,6 +11,7 @@ export interface GoogleProfile {
   verified: boolean;
   hostedDomain?: string;
   nonce?: string;
+  name?: string;
 }
 
 // Mocks Google's token and key endpoints; the id_token is signed with an RSA key generated here.
@@ -22,7 +23,7 @@ export function mockGoogleTokenExchange(profile: GoogleProfile) {
     iss: "https://accounts.google.com",
     aud: testEnv.GOOGLE_CLIENT_ID,
     sub: profile.subject,
-    name: "Pessoa de teste",
+    name: profile.name ?? "Pessoa de teste",
     email: profile.email,
     email_verified: profile.verified,
     hd: profile.hostedDomain,

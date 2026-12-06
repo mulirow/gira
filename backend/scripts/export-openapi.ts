@@ -16,6 +16,12 @@ const placeholderEnv: Env = {
   GOOGLE_CLIENT_ID: "placeholder",
   GOOGLE_CLIENT_SECRET: "placeholder",
   FRONTEND_URL: "http://localhost:5173",
+  SMTP_HOST: "127.0.0.1",
+  SMTP_PORT: 1,
+  SMTP_SECURE: false,
+  SMTP_USER: "",
+  SMTP_PASSWORD: "",
+  MAIL_FROM: "Gira <nao-responda@gira.local>",
 };
 
 export const OPENAPI_PATH = fileURLToPath(new URL("../openapi.json", import.meta.url));
@@ -23,7 +29,7 @@ export const OPENAPI_PATH = fileURLToPath(new URL("../openapi.json", import.meta
 // Same text the file must contain: 2-space JSON with a final newline.
 export async function generateOpenapi(): Promise<string> {
   // No query is made while the document is built, so a stand-in client is enough.
-  const app = buildApp(placeholderEnv, { prisma: {} as PrismaClient });
+  const app = buildApp(placeholderEnv, { prisma: {} as PrismaClient, mailer: { send: async () => ({ messageId: "" }) } });
   await app.ready();
   const text = `${JSON.stringify(app.swagger(), null, 2)}\n`;
   await app.close();

@@ -22,6 +22,7 @@ Os `.env` ficam fora do git. Os exemplos já são coerentes entre si; se mudar u
 | `APP_PORT` (raiz) | porta do `APP_URL` (raiz) |
 | `GIRA_DEV_PORT` (`frontend/.env`) | porta de `BETTER_AUTH_URL` e `FRONTEND_URL` (`backend/.env`) |
 | `PORT` (`backend/.env`) | porta de `GIRA_API_PROXY_TARGET` (`frontend/.env`) |
+| `MAILPIT_SMTP_PORT` (raiz) | `SMTP_PORT` (`backend/.env`) |
 
 ## Subir com Docker Compose
 
@@ -67,9 +68,22 @@ docker compose up -d --wait db
 docker compose exec db psql -U postgres -d gira -c '\password postgres'
 ```
 
+## E-mail
+
+O backend envia e-mail por SMTP, configurado só pelo `.env` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` e `MAIL_FROM`). Nos exemplos o destino é o Mailpit, um coletor que guarda tudo em memória sem enviar nada para fora. Veja as mensagens em `http://localhost:<MAILPIT_UI_PORT>` ([localhost:8025](http://localhost:8025) com o exemplo). No Compose completo o SMTP do Mailpit fica só na rede interna; no `compose.dev.yaml` ele também escuta em `127.0.0.1:MAILPIT_SMTP_PORT`.
+
+Para conferir a configuração, envie um e-mail de teste (use um endereço seu):
+
+```bash
+npm run mail:test -w backend -- --to voce@ufpe.br    # desenvolvimento local
+docker compose exec backend node backend/dist/cli/send-test-mail.js --to voce@ufpe.br    # Docker
+```
+
+**O Mailpit não entra em ambiente com usuários reais:** não tem autenticação e, quando houver links de verificação e redefinição de senha, qualquer pessoa com acesso ao host leria esses tokens. Em produção troque todos os `SMTP_*` e o `MAIL_FROM` por um servidor real, com usuário e senha e TLS (`SMTP_SECURE=true` ou STARTTLS); o backend recusa os valores de exemplo (host `mailpit`/`localhost`, `MAIL_FROM` com `.local`) com `NODE_ENV=production`. A escolha do provedor SMTP está pendente (pergunta 16).
+
 ## Desenvolvimento local
 
-Use Node.js 24 LTS. O Compose de desenvolvimento sobe só o banco, em `127.0.0.1:DB_PORT`; backend e frontend rodam com `npm run dev`. Copie os `.env` (veja Configuração) e rode:
+Use Node.js 24 LTS. O Compose de desenvolvimento sobe o banco (`127.0.0.1:DB_PORT`) e o Mailpit; backend e frontend rodam com `npm run dev`. Copie os `.env` (veja Configuração) e rode:
 
 ```bash
 npm ci
@@ -121,3 +135,17 @@ O e2e usa Playwright com Chromium e lê as portas de `e2e/.env`. Ele compila o b
 npx playwright install chromium --only-shell
 npm run test:e2e
 ```
+
+## Integração contínua
+
+O GitHub Actions (`.github/workflows/ci.yml`) roda em todo push e pull request para `dev` e `main` (e manualmente, por `workflow_dispatch`). Nada é publicado e nenhum segredo é usado: tudo vem dos `.env.example`. Os cinco jobs rodam em paralelo; para reproduzir um deles na sua máquina, a partir da raiz, depois de `npm ci`:
+
+| Job | O que faz | Local |
+| --- | --- | --- |
+| `checks` | lint, typecheck, contrato OpenAPI sincronizado e `npm audit` (só relatório) | `npm run db:generate -w backend && npm run lint && npm run typecheck`; contrato: `npm run openapi:export -w backend && npm run api:generate -w frontend && git diff --exit-code backend/openapi.json frontend/src/api/schema.d.ts` |
+| `backend` | unit e integração (Testcontainers, precisa de Docker) | `npm run test -w backend` |
+| `frontend` | testes e build | `npm run test -w frontend && npm run build -w frontend` |
+| `e2e` | Playwright em mobile, desktop e exclusive, com Postgres e Mailpit descartáveis | `npx playwright install chromium && cp e2e/.env.example e2e/.env && npm run test:e2e` |
+| `docker` | valida os dois composes e constrói as imagens `backend`, `migrate` e `web` | `cp .env.example .env && docker compose config -q && docker build --target web .` (idem `backend` e `migrate`) |
+
+Se o job `checks` falhar no contrato, rode os dois comandos de geração e faça commit de `backend/openapi.json` e `frontend/src/api/schema.d.ts`. Em falha do `e2e`, o relatório do Playwright fica como artefato por 7 dias.

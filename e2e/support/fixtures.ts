@@ -1,4 +1,4 @@
-import { prisma, uid } from "./sessions.ts";
+import { hashPassword, prisma, uid } from "./sessions.ts";
 
 export function createUser(options: { name?: string; isAdmin?: boolean } = {}) {
   const id = `u-${uid()}-${uid()}`;
@@ -32,4 +32,13 @@ export function futurePeriod() {
   startsAt.setUTCDate(startsAt.getUTCDate() + 2);
   startsAt.setUTCHours(13, 0, 0, 0);
   return { startsAt, endsAt: new Date(startsAt.getTime() + 60 * 60 * 1000) };
+}
+
+// A verified institutional user that can sign in with e-mail and password.
+export async function createPasswordUser(password: string) {
+  const user = await createUser({ name: "Pessoa com Senha" });
+  await prisma.account.create({
+    data: { id: `acc-${user.id}`, accountId: user.id, providerId: "credential", userId: user.id, password: await hashPassword(password) },
+  });
+  return user;
 }

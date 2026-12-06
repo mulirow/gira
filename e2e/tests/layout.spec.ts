@@ -30,6 +30,14 @@ const screens = [
   ["/review", "Solicitações de reserva"],
 ] as const;
 
+test("as telas públicas de cadastro e recuperação não têm rolagem horizontal", async ({ page }) => {
+  for (const path of ["/signup", "/forgot-password", "/reset-password"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expectNoHorizontalScroll(page, path);
+  }
+});
+
 test("nenhuma tela das 8 principais tem rolagem horizontal", async ({ page, context }) => {
   const { manager } = await createBookingFixture();
   await prisma.user.update({ where: { id: manager.id }, data: { isAdmin: true } });

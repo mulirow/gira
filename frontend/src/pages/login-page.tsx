@@ -21,10 +21,10 @@ export function LoginPage() {
             Entrar no Gira
           </h1>
           <p className="text-sm text-muted-foreground">
-            Gestão Inteligente de Recursos Acadêmicos. Use sua conta institucional para continuar com acesso seguro ao sistema.
+            Gestão Inteligente de Recursos Acadêmicos. Use sua conta institucional (@ufpe.br ou @cin.ufpe.br) para continuar com acesso seguro ao sistema.
           </p>
         </div>
-        <LoginForm errorCode={params.get("error")} next={next} />
+        <LoginForm errorCode={params.get("error")} verified={params.get("verified") === "1"} next={next} />
         <p className="text-xs text-muted-foreground">
           O acesso fica restrito a contas institucionais verificadas.
         </p>
