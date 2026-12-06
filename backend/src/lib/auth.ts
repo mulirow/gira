@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { APIError, betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { createAuthMiddleware, isAPIError } from "better-auth/api";
@@ -10,7 +11,14 @@ import {
   normalizeInstitutionalEmail,
 } from "../policies/institutional-account-policy.js";
 import type { PrismaClient } from "../repositories/prisma-client.js";
-import { buildExistingAccountEmail, buildVerificationEmail, VERIFICATION_VALIDITY_SECONDS } from "./auth-emails.js";
+import {
+  buildExistingAccountEmail,
+  buildPasswordChangedEmail,
+  buildPasswordResetEmail,
+  buildVerificationEmail,
+  RESET_VALIDITY_SECONDS,
+  VERIFICATION_VALIDITY_SECONDS,
+} from "./auth-emails.js";
 
 type AuthLogLevel = "debug" | "info" | "warn" | "error";
 export type AuthLog = Record<AuthLogLevel, (obj: object, msg: string) => void>;
@@ -30,6 +38,7 @@ const SIGN_IN_FAILURE_WINDOW_MS = 15 * 60 * 1000;
 const TOO_MANY_ATTEMPTS_MESSAGE = "Muitas tentativas. Tente novamente mais tarde.";
 const DEFAULT_CALLBACK = "/login?verified=1";
 const INVALID_LINK_ERROR = "INVALID_TOKEN";
+const RESET_PREFIX = "reset-password:";
 const CALLBACK_PATHS = ["/sign-up/email", "/sign-in/email", "/send-verification-email"];
 
 // Never include the e-mail in the refusal message.
@@ -138,6 +147,28 @@ async function discardUnverifiedPasswordAccount(prisma: PrismaClient, email: str
   ]);
 }
 
+// The reset token is stored as a SHA-256 hash (prefix kept, so older tokens can still be found by prefix):
+// a leaked database dump does not hand out tokens that are valid for 30 minutes.
+function hashResetIdentifier(identifier: string): string {
+  return RESET_PREFIX + createHash("sha256").update(identifier.slice(RESET_PREFIX.length)).digest("base64url");
+}
+
+// better-auth keeps older reset tokens valid; only the newest one may work.
+async function discardOlderResetTokens(prisma: PrismaClient, userId: string, token: string) {
+  const own = await prisma.verification.findFirst({ where: { identifier: hashResetIdentifier(RESET_PREFIX + token) } });
+  if (own === null) return;
+  await prisma.verification.deleteMany({
+    where: { identifier: { startsWith: RESET_PREFIX }, value: userId, id: { not: own.id }, createdAt: { lte: own.createdAt } },
+  });
+}
+
+// Whoever resets the password proved the mailbox. An account that was never verified may have been created
+// by a third party: its name and image must not survive as if they were the owner's (same as the Google link).
+async function markVerifiedAfterReset(prisma: PrismaClient, user: { id: string; email: string; emailVerified: boolean }) {
+  const data = user.emailVerified ? {} : { emailVerified: true, name: user.email.split("@")[0] ?? "Usuário", image: null };
+  await prisma.user.update({ where: { id: user.id }, data });
+}
+
 // This is the only place besides repositories/ that receives the Prisma client (better-auth needs it).
 export function createAuth(env: Env, prisma: PrismaClient, mailer: Mailer, log?: AuthLog, now: () => number = Date.now) {
   const mayMail = createRecipientThrottle(now);
@@ -157,6 +188,22 @@ export function createAuth(env: Env, prisma: PrismaClient, mailer: Mailer, log?:
       // Existing e-mail: nothing changes; the owner is told, so the answer is the same as for a new account.
       onExistingUserSignUp: async ({ user }) => {
         if (mayMail(user.email, "exists")) sendInBackground(mailer, buildExistingAccountEmail({ to: user.email, name: user.name }), "auth.existing_account_notice", log);
+      },
+      resetPasswordTokenExpiresIn: RESET_VALIDITY_SECONDS,
+      revokeSessionsOnPasswordReset: true,
+      // The link is built here from FRONTEND_URL and the token only: never from better-auth's `url`, Host or redirectTo.
+      sendResetPassword: async ({ user, token }) => {
+        if (!mayMail(user.email, "reset")) return;
+        const url = `${new URL(env.FRONTEND_URL).origin}/reset-password#token=${token}`;
+        sendInBackground(mailer, buildPasswordResetEmail({ to: user.email, name: user.name, url }), "auth.password_reset_sent", log);
+        discardOlderResetTokens(prisma, user.id, token).catch(() => log?.error({ event: "auth.reset_cleanup_failed" }, "reset token cleanup failed"));
+      },
+      // The user comes from the token, never from the body or a session.
+      onPasswordReset: async ({ user }) => {
+        await markVerifiedAfterReset(prisma, user);
+        signInFailures.clear(user.email.trim().toLowerCase());
+        if (mayMail(user.email, "changed")) sendInBackground(mailer, buildPasswordChangedEmail({ to: user.email, name: user.name }), "auth.password_changed_notice", log);
+        log?.info({ event: "auth.password_reset", userId: user.id }, "password reset");
       },
     },
     emailVerification: {
@@ -190,6 +237,9 @@ export function createAuth(env: Env, prisma: PrismaClient, mailer: Mailer, log?:
     },
     // Google access/refresh tokens are stored encrypted (a leaked database dump cannot be replayed);
     // the id_token is not stored at all (see databaseHooks.account below).
+    verification: {
+      storeIdentifier: { default: "plain", overrides: { [RESET_PREFIX]: { hash: async (identifier) => hashResetIdentifier(identifier) } } },
+    },
     account: {
       // Google proves the e-mail, so it links to the password account of the same e-mail (see discardUnverifiedPasswordAccount).
       // requireLocalEmailVerified is off because the unverified password account is discarded first, and Google's e-mail is verified.
@@ -236,7 +286,6 @@ export function createAuth(env: Env, prisma: PrismaClient, mailer: Mailer, log?:
       "/refresh-token",
       "/account-info",
       "/forget-password",
-      "/request-password-reset",
       // Not used by Gira: session tokens in a response body, or ways to change a session or account.
       "/verify-password",
       "/update-session",
@@ -246,7 +295,6 @@ export function createAuth(env: Env, prisma: PrismaClient, mailer: Mailer, log?:
       "/revoke-sessions",
       "/revoke-other-sessions",
       "/list-accounts",
-      "/reset-password",
     ],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
@@ -265,6 +313,9 @@ export function createAuth(env: Env, prisma: PrismaClient, mailer: Mailer, log?:
             throw ctx.redirect(withError(isRelativeCallback(callback) ? String(callback) : DEFAULT_CALLBACK, INVALID_LINK_ERROR));
           }
         }
+        // The caller never picks where the link goes, and the token only travels in the POST body.
+        if (ctx.path === "/request-password-reset" && isRecord(body) && body.redirectTo !== undefined) badRequest();
+        if (ctx.path === "/reset-password" && ctx.query?.token !== undefined) badRequest();
         if (ctx.path === "/sign-in/email") {
           const key = signInKey(body);
           if (key !== null && signInFailures.isBlocked(key)) throw new APIError("TOO_MANY_REQUESTS", { message: TOO_MANY_ATTEMPTS_MESSAGE });
@@ -293,7 +344,18 @@ export function createAuth(env: Env, prisma: PrismaClient, mailer: Mailer, log?:
           return;
         }
         if (isAPIError(returned)) return;
-        if (ctx.path === "/change-password") log?.info({ event: "auth.password_changed", userId: userIdOf(returned) }, "password changed");
+        // Logged for every well-formed request, whether or not the e-mail has an account.
+        if (ctx.path === "/request-password-reset") {
+          log?.info({ event: "auth.password_reset_requested" }, "password reset requested");
+          return ctx.json({ status: true });
+        }
+        if (ctx.path === "/change-password") {
+          log?.info({ event: "auth.password_changed", userId: userIdOf(returned) }, "password changed");
+          const changed = isRecord(returned) && isRecord(returned.user) ? returned.user : null;
+          if (changed && typeof changed.email === "string" && typeof changed.name === "string" && mayMail(changed.email, "changed")) {
+            sendInBackground(mailer, buildPasswordChangedEmail({ to: changed.email, name: changed.name }), "auth.password_changed_notice", log);
+          }
+        }
         if (ctx.path === "/sign-up/email") return ctx.json({ status: true });
       }),
     },
@@ -315,6 +377,8 @@ export function createAuth(env: Env, prisma: PrismaClient, mailer: Mailer, log?:
         "/send-verification-email": { window: 600, max: 3 },
         "/verify-email": LOGIN_RATE_LIMIT,
         "/change-password": { window: 600, max: 5 },
+        "/request-password-reset": { window: 600, max: 3 },
+        "/reset-password": { window: 600, max: 5 },
       },
     },
     // Only the message is forwarded: `args` may carry user, e-mail or token data.

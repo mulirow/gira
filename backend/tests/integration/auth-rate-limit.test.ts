@@ -87,3 +87,28 @@ describe("rate limit on the e-mail and password routes", () => {
     expect(result[10]).toBe(429);
   });
 });
+
+describe("rate limit on the password reset routes", () => {
+  const post = (app: ReturnType<typeof buildTestApp>, path: string, payload: object, ip: string) =>
+    app.inject({
+      method: "POST",
+      url: `/api/auth${path}`,
+      remoteAddress: ip,
+      headers: { origin: testEnv.FRONTEND_URL, "content-type": "application/json" },
+      payload,
+    });
+
+  it("request-password-reset: 3 per 10 minutes", async () => {
+    const app = buildTestApp();
+    const result: number[] = [];
+    for (let i = 0; i < 4; i++) result.push((await post(app, "/request-password-reset", { email: "a@ufpe.br" }, "10.8.5.1")).statusCode);
+    expect(result).toEqual([200, 200, 200, 429]);
+  });
+
+  it("reset-password: 5 per 10 minutes", async () => {
+    const app = buildTestApp();
+    const result: number[] = [];
+    for (let i = 0; i < 6; i++) result.push((await post(app, "/reset-password", { token: "x", newPassword: "senha-bem-longa-123" }, "10.8.6.1")).statusCode);
+    expect(result).toEqual([400, 400, 400, 400, 400, 429]);
+  });
+});

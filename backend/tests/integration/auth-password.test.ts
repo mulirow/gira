@@ -300,7 +300,7 @@ describe("change-password and disabled paths", () => {
     expect((await signIn(app, email, "nova-senha-bem-longa-1")).statusCode).toBe(200);
   });
 
-  it.each(["forget-password", "request-password-reset", "reset-password", "reset-password/abc"])("/api/auth/%s answers 404", async (path) => {
+  it.each(["forget-password", "reset-password/abc"])("/api/auth/%s answers 404", async (path) => {
     const { app } = setup();
     expect((await post(app, `/${path}`, { email: newEmail() })).statusCode).toBe(404);
     expect((await app.inject({ method: "GET", url: `/api/auth/${path}?token=x`, remoteAddress: nextIp() })).statusCode).toBe(404);
@@ -397,6 +397,8 @@ describe("better-auth route allowlist", () => {
     "/error",
     "/get-session",
     "/ok",
+    "/request-password-reset",
+    "/reset-password",
     "/send-verification-email",
     "/sign-in/email",
     "/sign-in/social",

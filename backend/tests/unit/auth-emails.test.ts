@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildExistingAccountEmail, buildVerificationEmail } from "../../src/lib/auth-emails.js";
+import { buildExistingAccountEmail, buildPasswordChangedEmail, buildPasswordResetEmail, buildVerificationEmail } from "../../src/lib/auth-emails.js";
 
 const url = "http://localhost:3333/api/auth/verify-email?token=TOKEN123&callbackURL=%2Flogin";
 
@@ -23,6 +23,26 @@ describe("auth e-mails", () => {
     const message = buildExistingAccountEmail({ to: "ana@ufpe.br", name: "Ana" });
     expect(message.subject).toBe("Você já tem conta no Gira");
     expect(message.text).toContain("Google");
+    expect(message.text).not.toMatch(/https?:|token|ana@/i);
+  });
+});
+
+describe("password e-mails", () => {
+  const link = "http://localhost:5173/reset-password#token=ABC";
+
+  it("reset: Portuguese, plain text, fragment link, 30 minutes and the ignore warning", () => {
+    const message = buildPasswordResetEmail({ to: "ana@ufpe.br", name: "Ana", url: link });
+    expect(message).toMatchObject({ to: "ana@ufpe.br", subject: "Redefina sua senha no Gira" });
+    expect(message.text).toContain(link);
+    expect(message.text).toContain("30 minutos");
+    expect(message.text).toContain("sua senha atual continua valendo");
+    expect(message.text).not.toMatch(/<[a-z]|ana@/i);
+  });
+
+  it("changed: no link, no token, tells how to recover", () => {
+    const message = buildPasswordChangedEmail({ to: "ana@ufpe.br", name: "Ana" });
+    expect(message.subject).toBe("Sua senha do Gira foi alterada");
+    expect(message.text).toContain("Esqueci a senha");
     expect(message.text).not.toMatch(/https?:|token|ana@/i);
   });
 });
