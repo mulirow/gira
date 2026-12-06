@@ -16,7 +16,7 @@ function text(min: number, max: number, pattern: RegExp, invalid: string) {
   return z
     .string()
     .trim()
-    .min(min, `Use pelo menos ${min} caracteres.`)
+    .min(min, min === 1 ? "Preencha este campo." : `Use pelo menos ${min} caracteres.`)
     .max(max, `Use no máximo ${max} caracteres.`)
     .regex(pattern, invalid);
 }

@@ -36,7 +36,13 @@ export function AppLayout() {
   const items: NavItem[] = [
     { to: "/dashboard", label: "Painel" },
     { to: "/resources", label: "Salas" },
-    ...(me.managedCoordinationIds.length > 0 ? [{ to: "/resources/manage", label: "Gerenciar salas" }] : []),
+    { to: "/bookings", label: "Reservas" },
+    ...(me.managedCoordinationIds.length > 0
+      ? [
+          { to: "/review", label: "Analisar solicitações" },
+          { to: "/resources/manage", label: "Gerenciar salas" },
+        ]
+      : []),
     ...(me.isAdmin ? [{ to: "/admin/coordinations", label: "Coordenações" }] : []),
   ];
 

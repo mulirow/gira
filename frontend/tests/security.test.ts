@@ -20,6 +20,7 @@ describe("guardas estáticas de segurança do frontend", () => {
     ["dangerouslySetInnerHTML", /dangerouslySetInnerHTML/],
     ["eval / new Function", /\beval\(|new Function\(/],
     ["web storage ou cookie", /localStorage|sessionStorage|document\.cookie/],
+    ["mailto montado com dado do usuário", /mailto:/],
     ["console", /\bconsole\./],
     ["credentials include", /credentials:\s*["']include["']/],
   ])("src não usa %s", (_name, pattern) => {

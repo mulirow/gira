@@ -1,3 +1,6 @@
+// Dates are shown in local time: fix the zone so tests do not depend on the machine.
+process.env.TZ = "America/Recife";
+
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
