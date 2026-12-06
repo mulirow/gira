@@ -49,3 +49,4 @@ next-env.d.ts
 /backend/dist
 /backend/src/generated
 /backend/node_modules
+/.maestri/roles/*/*.md
