@@ -112,6 +112,16 @@ Cada decisão tem **Decisão**, **Motivo** e **Onde** (arquivo ou teste que a ga
 - **Motivo:** a verificação de e-mail e a recuperação de senha (TASK-020/021) dependem de um envio que não permita injeção de cabeçalhos nem vaze dados pelo log.
 - **Onde:** `domain/mail.ts`, `lib/smtp-mailer.ts`, `config/env.ts`, `cli/send-test-mail.ts`; testes `smtp-mailer.test.ts` (unit e integração com Mailpit via Testcontainers), `env.test.ts`.
 
+## 13. CI (GitHub Actions)
+- **Decisão:** um workflow (`.github/workflows/ci.yml`) com 5 jobs paralelos (`checks`, `backend`, `frontend`, `e2e`, `docker`) em push e pull request para `dev`/`main` e `workflow_dispatch`. Roda as mesmas verificações dos agentes: lint, typecheck, contrato OpenAPI regenerado e sem diff, testes (Testcontainers no Docker do runner), build do frontend, e2e e build das 3 imagens. Nada é publicado.
+  - **Privilégio mínimo:** `permissions: contents: read` no topo, nenhum `secrets.*` nem `GITHUB_TOKEN` em `env`/`with`, `persist-credentials: false`, só `ubuntu-24.04` hospedado; gatilhos só `push`, `pull_request` e `workflow_dispatch` (nunca `pull_request_target`, `workflow_run` nem `issue_comment`).
+  - **Supply chain:** `checkout`, `setup-node` e `upload-artifact` fixadas por SHA de commit do repositório oficial, com a versão em comentário (conferidas com `git ls-remote`); nada de actions de terceiros nem `docker build` com `login`, `push` ou `--secret`; só `npm ci` pelo lockfile.
+  - **Sem segredos e sem vazamento:** os valores vêm dos `.env.example`; nenhum `env`, `set -x` nem `docker compose config` sem `-q`; `defaults.run.shell: bash` (com `pipefail`), `continue-on-error` só no `npm audit`.
+  - **`npm audit` é relatório:** os itens conhecidos (cross-spawn, effect) não derrubam o CI; ver Pendências.
+  - **Artefatos:** o relatório do e2e (traces com cookies de teste) sobe só em falha, 7 dias, só `e2e/playwright-report` e `e2e/test-results`, sem arquivos ocultos.
+- **Motivo:** PR de fork roda com token só de leitura e sem segredos; pinar por SHA impede que uma tag movida execute código novo; manter o CI igual ao que se roda à mão evita "passa aqui, falha lá".
+- **Onde:** `.github/workflows/ci.yml`; validado com `rhysd/actionlint:1.7.12`.
+
 ## Pendências de segurança
 Registradas pelo papel da Segurança; não são decisões.
 - Redefinição de senha por IP (TASK-021): 3 pedidos por 10 min com todos no mesmo IP atrás do nginx (`trustProxy`, TASK-012) bloqueiam a recuperação de todos; o controle real é o limite por destinatário. O risco residual da tomada antecipada (TASK-020) fica fechado pela redefinição: ela troca a senha do atacante, derruba as sessões e restaura nome e imagem.
@@ -124,3 +134,4 @@ Registradas pelo papel da Segurança; não são decisões.
 - Reservas sem rate limit nem limite de duração/antecedência: um usuário logado bloqueia salas com PENDING (a constraint conta PENDING). Com os vários dias, um pedido novo tem no máximo 31 dias, cada um dentro do próprio dia local, então já não bloqueia uma sala por anos como um único período até 9999; isso reduz o abuso, mas não fecha o item (reservas antigas longas continuam como 1 slot). Decisão do Humano: limite por `userId` em POST /api/bookings e teto de PENDING ativas/duração (alto; TASK-006).
 - Mailpit é um coletor sem autenticação: não entra em ambiente com usuários reais. Quando a TASK-020/021 mandar links de verificação e redefinição, quem acessa o host lê esses tokens; antes disso é preciso `SMTP_*` reais (pergunta 16).
 - Mailpit não tem autenticação e guarda os e-mails (inclusive futuros links de verificação e redefinição, TASK-020/021): fica só em `127.0.0.1`, SMTP interno no `compose.yaml`, sem volume; não entra em ambiente com usuários reais, que exige `SMTP_*` reais (pergunta 16; Humano).
+- CI: proteção de branch e checks obrigatórios dependem do Humano, depois do 1º run verde; SHAs das actions são atualizados à mão (sem Dependabot).

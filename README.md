@@ -135,3 +135,17 @@ O e2e usa Playwright com Chromium e lê as portas de `e2e/.env`. Ele compila o b
 npx playwright install chromium --only-shell
 npm run test:e2e
 ```
+
+## Integração contínua
+
+O GitHub Actions (`.github/workflows/ci.yml`) roda em todo push e pull request para `dev` e `main` (e manualmente, por `workflow_dispatch`). Nada é publicado e nenhum segredo é usado: tudo vem dos `.env.example`. Os cinco jobs rodam em paralelo; para reproduzir um deles na sua máquina, a partir da raiz, depois de `npm ci`:
+
+| Job | O que faz | Local |
+| --- | --- | --- |
+| `checks` | lint, typecheck, contrato OpenAPI sincronizado e `npm audit` (só relatório) | `npm run db:generate -w backend && npm run lint && npm run typecheck`; contrato: `npm run openapi:export -w backend && npm run api:generate -w frontend && git diff --exit-code backend/openapi.json frontend/src/api/schema.d.ts` |
+| `backend` | unit e integração (Testcontainers, precisa de Docker) | `npm run test -w backend` |
+| `frontend` | testes e build | `npm run test -w frontend && npm run build -w frontend` |
+| `e2e` | Playwright em mobile, desktop e exclusive, com Postgres e Mailpit descartáveis | `npx playwright install chromium && cp e2e/.env.example e2e/.env && npm run test:e2e` |
+| `docker` | valida os dois composes e constrói as imagens `backend`, `migrate` e `web` | `cp .env.example .env && docker compose config -q && docker build --target web .` (idem `backend` e `migrate`) |
+
+Se o job `checks` falhar no contrato, rode os dois comandos de geração e faça commit de `backend/openapi.json` e `frontend/src/api/schema.d.ts`. Em falha do `e2e`, o relatório do Playwright fica como artefato por 7 dias.
