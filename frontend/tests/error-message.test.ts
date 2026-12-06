@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { ApiError } from "@/api/client";
 import { errorMessage, GENERIC_ERROR_MESSAGE } from "@/lib/error-message";
 
@@ -29,4 +29,23 @@ test("nunca expõe details nem stack", () => {
   const error = Object.assign(new ApiError(500, "INTERNAL", "boom"), { details: [{ path: "x", message: "segredo" }] });
   expect(errorMessage(error)).toBe(GENERIC_ERROR_MESSAGE);
   expect(errorMessage(new Error("stack interna"))).toBe(GENERIC_ERROR_MESSAGE);
+});
+
+describe("ApiError.details", () => {
+  test("aceita só day e dayIndex válidos", () => {
+    expect(new ApiError(409, "BOOKING_CONFLICT", "x", { day: "2030-02-02" }).details).toEqual({ day: "2030-02-02" });
+    expect(new ApiError(400, "BOOKING_INVALID_PERIOD", "x", { dayIndex: 30 }).details).toEqual({ dayIndex: 30 });
+  });
+  test.each([
+    [{ dayIndex: 31 }],
+    [{ dayIndex: -1 }],
+    [{ dayIndex: 1.5 }],
+    [{ day: "2030-2-2" }],
+    [{ day: "2030-02-02", other: 1 }],
+    [[{ path: "a", message: "b" }]],
+    ["texto"],
+    [null],
+  ])("descarta %j sem lançar", (details) => {
+    expect(new ApiError(400, "X", "x", details).details).toBeUndefined();
+  });
 });

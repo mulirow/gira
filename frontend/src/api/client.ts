@@ -1,4 +1,5 @@
 import createClient, { type Middleware } from "openapi-fetch";
+import { z } from "zod";
 import type { components, paths } from "./schema";
 
 type ErrorResponse = components["schemas"]["ErrorResponse"];
@@ -9,12 +10,26 @@ export type RequestBody<T> = T extends { requestBody?: { content: { "application
 
 export type Json<T> = T extends { content: { "application/json": infer B } } ? B : never;
 
+// Only these two shapes are trusted from `details`; anything else (e.g. the validation array) is dropped.
+const detailsSchema = z.strictObject({
+  day: z.string().regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/).optional(),
+  dayIndex: z.number().int().min(0).max(30).optional(),
+});
+export type ApiErrorDetails = z.infer<typeof detailsSchema>;
+
+export function parseErrorDetails(details: unknown): ApiErrorDetails | undefined {
+  const parsed = detailsSchema.safeParse(details);
+  return parsed.success ? parsed.data : undefined;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly details: ApiErrorDetails | undefined;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, details?: unknown) {
     super(message);
+    this.details = parseErrorDetails(details);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
@@ -37,6 +52,7 @@ const throwOnError: Middleware = {
       response.status,
       body.code ?? "UNKNOWN",
       body.message ?? response.statusText,
+      body.details,
     );
   },
 };

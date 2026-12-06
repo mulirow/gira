@@ -68,6 +68,10 @@ describe("guardas estáticas de segurança do frontend", () => {
     expect(read("vite.config.ts")).toMatch(/sonnerWithoutStyleInjection\(\)/);
   });
 
+  test("não há datetime-local no frontend", () => {
+    expect(files.filter((file) => /datetime-local/.test(read(file)))).toEqual([]);
+  });
+
   test("toda imagem de avatar usa referrerPolicy no-referrer", () => {
     const offenders = files.filter((file) => /<(AvatarImage|img)\b/.test(read(file)) && !/referrerPolicy="no-referrer"/.test(read(file)));
     expect(offenders).toEqual([]);

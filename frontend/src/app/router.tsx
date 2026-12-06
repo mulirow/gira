@@ -3,6 +3,7 @@ import { AppLayout } from "@/components/app-layout";
 import { RequireRole } from "@/features/auth/require-role";
 import { RequireAuth } from "@/features/auth/require-auth";
 import { AdminCoordinationsPage } from "@/pages/admin-coordinations-page";
+import { AdminUsersPage } from "@/pages/admin-users-page";
 import { BookingsPage } from "@/pages/bookings-page";
 import { DashboardPage } from "@/pages/dashboard-page";
 import { LoginPage } from "@/pages/login-page";
@@ -32,7 +33,10 @@ export const routes: RouteObject[] = [
           },
           {
             element: <RequireRole role="admin" />,
-            children: [{ path: "/admin/coordinations", element: <AdminCoordinationsPage /> }],
+            children: [
+              { path: "/admin/coordinations", element: <AdminCoordinationsPage /> },
+              { path: "/admin/users", element: <AdminUsersPage /> },
+            ],
           },
         ],
       },

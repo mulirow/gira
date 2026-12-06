@@ -11,11 +11,11 @@ export type MyBooking = Json<paths["/api/bookings/mine"]["get"]["responses"][200
 export type ReviewBooking = Json<paths["/api/bookings/review"]["get"]["responses"][200]>[number];
 export type AvailabilityBooking = Json<paths["/api/resources/{resourceId}/bookings"]["get"]["responses"][200]>[number];
 
-export function useAvailability(resourceId: string, year: number, monthIndex: number) {
+export function useAvailability(resourceId: string, year: number, monthIndex: number, enabled = true) {
   const month = monthParam(year, monthIndex);
   return useQuery({
     queryKey: ["bookings", "availability", resourceId, month],
-    enabled: month !== null,
+    enabled: enabled && month !== null,
     // The Query signal cancels the previous request when the month or the room changes.
     queryFn: async ({ signal }) => {
       const { data } = await client.GET("/api/resources/{resourceId}/bookings", {

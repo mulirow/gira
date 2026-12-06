@@ -17,6 +17,7 @@ function booking(index: number, overrides: Record<string, unknown> = {}) {
     resourceId: "r1",
     startsAt: start.toISOString(),
     endsAt: new Date(start.getTime() + 3_600_000).toISOString(),
+    days: [{ startsAt: start.toISOString(), endsAt: new Date(start.getTime() + 3_600_000).toISOString() }],
     status: "PENDING",
     rejectionReason: null,
     createdAt: "2030-01-01T00:00:00.000Z",
@@ -84,7 +85,7 @@ test("?resourceId= válido pré-seleciona; '..' e desconhecido não chamam a age
   const availability = mockApi([]);
   const first = renderRoutes(routes, "/bookings?resourceId=r1");
   expect(await screen.findByRole("combobox", { name: "Sala" })).toHaveValue("r1");
-  expect(await screen.findByRole("heading", { name: "Reservas existentes" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Período e reservas existentes" })).toBeInTheDocument();
   expect(availability).toHaveLength(1);
   first.unmount();
 
@@ -95,4 +96,23 @@ test("?resourceId= válido pré-seleciona; '..' e desconhecido não chamam a age
     view.unmount();
   }
   expect(availability).toEqual([]);
+});
+
+test("pedido com vários dias mostra o período e uma linha por dia, com 24:00 no fim do trecho", async () => {
+  mockApi([
+    booking(1, {
+      startsAt: "2031-12-09T01:00:00.000Z",
+      endsAt: "2031-12-09T04:00:00.000Z",
+      days: [
+        { startsAt: "2031-12-09T01:00:00.000Z", endsAt: "2031-12-09T03:00:00.000Z" },
+        { startsAt: "2031-12-09T03:00:00.000Z", endsAt: "2031-12-09T04:00:00.000Z" },
+      ],
+    }),
+  ]);
+  renderRoutes(routes, "/bookings");
+  const list = await screen.findByRole("region", { name: "Minhas solicitações" });
+  const card = (await within(list).findAllByRole("listitem"))[0]!;
+  expect(within(card).getByText("8 a 9 de dez.")).toBeInTheDocument();
+  expect(within(card).getByText("seg., 8/12 22:00–24:00")).toBeInTheDocument();
+  expect(within(card).getByText("ter., 9/12 00:00–01:00")).toBeInTheDocument();
 });

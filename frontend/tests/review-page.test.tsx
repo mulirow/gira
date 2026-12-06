@@ -15,11 +15,13 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 function item(id: string, overrides: Record<string, unknown> = {}) {
+  const { startsAt = "2030-06-11T13:00:00.000Z", endsAt = "2030-06-11T14:00:00.000Z" } = overrides as { startsAt?: string; endsAt?: string };
   return {
     id,
     resourceId: "r1",
-    startsAt: "2030-06-11T13:00:00.000Z",
-    endsAt: "2030-06-11T14:00:00.000Z",
+    startsAt,
+    endsAt,
+    days: [{ startsAt, endsAt }],
     status: "PENDING",
     rejectionReason: null,
     createdAt: "2030-06-01T12:00:00.000Z",
@@ -150,4 +152,22 @@ test("403 mostra a mensagem, refaz /api/me e remove o cache da revisão", async 
   expect(await screen.findByText("Sem permissão.")).toBeInTheDocument();
   await waitFor(() => expect(meCalls).toBeGreaterThan(1));
   expect(queryClient.getQueryCache().findAll({ queryKey: ["bookings", "review"] }).filter((q) => q.state.data !== undefined)).toHaveLength(0);
+});
+
+test("a fila mostra todos os dias do pedido e aprova o pedido inteiro", async () => {
+  mockReview([
+    item("b1", {
+      startsAt: "2030-06-11T01:00:00.000Z",
+      endsAt: "2030-06-11T04:00:00.000Z",
+      days: [
+        { startsAt: "2030-06-11T01:00:00.000Z", endsAt: "2030-06-11T03:00:00.000Z" },
+        { startsAt: "2030-06-11T03:00:00.000Z", endsAt: "2030-06-11T04:00:00.000Z" },
+      ],
+    }),
+  ]);
+  renderRoutes(routes, "/review");
+  expect(await screen.findByText("seg., 10/6 22:00–24:00")).toBeInTheDocument();
+  expect(screen.getByText("ter., 11/6 00:00–01:00")).toBeInTheDocument();
+  expect(screen.getByText("10 a 11 de jun.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Aprovar/ })).toBeInTheDocument();
 });

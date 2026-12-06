@@ -108,3 +108,18 @@ test("/review e /bookings abrem para quem tem acesso", async () => {
   renderRoutes(routes, "/bookings");
   expect(await screen.findByRole("heading", { name: "Solicitar reserva" })).toBeInTheDocument();
 });
+
+test("/admin/users só abre para admin; outros voltam ao painel sem chamar a API", async () => {
+  mockMe();
+  let calls = 0;
+  server.use(http.get("/api/admin/users/admins", () => { calls += 1; return HttpResponse.json([]); }));
+  const first = renderRoutes(routes, "/admin/users");
+  expect(await screen.findByRole("heading", { name: "Minhas solicitações" })).toBeInTheDocument();
+  expect(first.router.state.location.pathname).toBe("/dashboard");
+  expect(calls).toBe(0);
+  first.unmount();
+
+  mockMe({ id: "u1", name: "Maria Souza", email: "m@example.test", image: null, isAdmin: true, managedCoordinationIds: [] });
+  renderRoutes(routes, "/admin/users");
+  expect(await screen.findByRole("heading", { name: "Administradores", level: 1 })).toBeInTheDocument();
+});
