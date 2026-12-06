@@ -82,6 +82,28 @@ npm run dev -w frontend    # app em http://localhost:5173 (proxy de /api para o 
 
 O app fica em [localhost:5173](http://localhost:5173); `/api/me` sem login responde 401. Para usar o Vite com outro backend, mude `GIRA_API_PROXY_TARGET` no `frontend/.env`.
 
+## Primeiro administrador
+
+Ninguém começa como administrador. Depois que a pessoa entrou uma vez no Gira com a conta institucional (e-mail verificado, `@ufpe.br` ou `@cin.ufpe.br`), quem opera o servidor a promove por um comando, **uma única vez**: o banco guarda um marcador e, depois dele, o comando recusa qualquer outra execução. Os admins seguintes são concedidos por um admin.
+
+```bash
+# desenvolvimento
+npm run admin:bootstrap -w backend -- --email nome@ufpe.br
+
+# Docker Compose
+docker compose exec backend node backend/dist/cli/bootstrap-admin.js --email nome@ufpe.br
+```
+
+Saída 0: promovido. Saída 1: recusado (já definido, usuário não encontrado ou e-mail fora dos domínios). Saída 2: uso inválido. O comando não tem rota HTTP: só roda com acesso ao terminal do servidor ou do container. Rode como o usuário `node`, sem `-u root`.
+
+Se todos os admins saírem, o comando **não** reabre. Recupere direto no banco, para o e-mail de quem deve voltar:
+
+```bash
+docker compose exec db psql -U postgres -d gira -c "UPDATE \"User\" SET \"isAdmin\" = true WHERE \"email\" = 'nome@ufpe.br'"
+```
+
+Nunca rode `DELETE FROM "AdminBootstrap"`: isso reabriria o comando para qualquer pessoa com shell no container.
+
 ## Testes automatizados
 
 Integração e e2e criam um PostgreSQL descartável com Testcontainers, então o Docker precisa estar ligado.

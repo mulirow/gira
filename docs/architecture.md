@@ -31,8 +31,9 @@ Cada decisão tem **Decisão**, **Motivo** e **Onde** (arquivo ou teste que a ga
   - Tokens OAuth: `encryptOAuthTokens` cifra access e refresh token; o `idToken` não é gravado (o better-auth não o cifra e nada o usa). A cifra usa `BETTER_AUTH_SECRET`: trocar o segredo derruba as sessões e deixa os tokens gravados ilegíveis (o Gira não os usa).
   - Rate limit de 10/min em `/sign-in/social` e `/callback/*`, com storage em memória (vale para 1 instância). O IP vem de `x-gira-client-ip`, que a ponte regrava a partir de `request.ip` depois de remover `x-forwarded-for`, `x-real-ip` e o próprio header.
   - Segredos só por variável de ambiente. `env.ts` falha citando só o nome da chave, nunca o valor. `backend/.env` é ignorado pelo `.env*` do `.gitignore` da raiz; `backend/.env.example` só tem placeholders.
-- **Motivo:** conta institucional é o único critério de acesso; qualquer caminho que aceite outra identidade, ou que troque dados do usuário, quebra isso.
-- **Onde:** `lib/auth.ts`, `policies/institutional-account-policy.ts`, `plugins/auth.ts`, `config/env.ts`; testes `auth.test.ts` (login, recusas, tokens, paths desligados, log sem dados), `institutional-account-policy.test.ts`, `auth-rate-limit.test.ts`, `env.test.ts`, `me.test.ts` (sessão revogada → 401).
+  - Primeiro administrador: comando `admin:bootstrap` (`cli/bootstrap-admin.ts`), sem rota HTTP, que roda uma única vez. A tabela `AdminBootstrap` tem uma linha (`id = 1`, PK + `CHECK`) e nunca é apagada pelo app. O insert do marcador é o primeiro comando da transação e a promoção vem depois, na mesma transação; sem usuário verificado o repositório lança um erro sentinela para desfazer o marcador (devolver um valor commitaria). A migração cria o marcador com o admin mais antigo, se existir. Só promove usuário existente, verificado e de domínio exato; e-mail nunca vai para log nem para mensagem.
+- **Motivo:** conta institucional é o único critério de acesso; qualquer caminho que aceite outra identidade, ou que troque dados do usuário, quebra isso. Sem o comando, o primeiro admin exigiria SQL manual; o marcador no banco impede que o comando vire uma porta permanente para quem tem shell.
+- **Onde:** `lib/auth.ts`, `policies/institutional-account-policy.ts`, `plugins/auth.ts`, `config/env.ts`; testes `auth.test.ts` (login, recusas, tokens, paths desligados, log sem dados), `institutional-account-policy.test.ts`, `auth-rate-limit.test.ts`, `env.test.ts`, `me.test.ts` (sessão revogada → 401); `cli/bootstrap-admin.ts`, `services/admin-bootstrap-service.ts`, `repositories/admin-bootstrap-repository.ts`, migração `20261206000000_admin_bootstrap`, testes `admin-bootstrap.test.ts`, `admin-bootstrap-service.test.ts`, `bootstrap-admin-cli.test.ts`.
 
 ## 6. CSRF e origem
 - **Decisão:**
@@ -77,7 +78,7 @@ Cada decisão tem **Decisão**, **Motivo** e **Onde** (arquivo ou teste que a ga
 ## Pendências de segurança
 Registradas pelo papel da Segurança; não são decisões.
 - `trustProxy` × rate limit: atrás do `web`, todos os usuários compartilham um bucket; o `compose.yaml` não vai para produção antes da TASK-012 (médio).
-- Role do Postgres de runtime separada da de migração (hoje é o superusuário `postgres`; Humano).
+- Role do Postgres de runtime separada da de migração (hoje é o superusuário `postgres`; Humano). Ao separar, a role de runtime terá só `INSERT`/`UPDATE` em `AdminBootstrap`, sem `DELETE`: apagar o marcador reabre o `admin:bootstrap`.
 - `npm audit --omit=dev` (após a remoção do Next): cross-spawn (crítico) e effect (alto, via CLI do prisma); minimatch saiu (Humano).
 - Limite de 10/min por IP × NAT do campus (recalibrar na TASK-012).
 - Reservas sem rate limit nem limite de duração/antecedência: um usuário logado bloqueia salas por anos com PENDING (a constraint conta PENDING). Decisão do Humano: limite por `userId` em POST /api/bookings e teto de PENDING ativas/duração (alto; TASK-006).

@@ -115,6 +115,14 @@ model CoordinationManager {
   @@index([managerId])
 }
 
+/// One row (id = 1, enforced by the migration CHECK): the first administrator was defined.
+/// Never deleted by the app; deleting it would reopen `admin:bootstrap` to anyone with a shell.
+model AdminBootstrap {
+  id        Int      @id @default(1)
+  userId    String
+  createdAt DateTime @default(now())
+}
+
 enum BookingStatus {
   PENDING
   APPROVED
