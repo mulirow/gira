@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { disconnectTestPrisma } from "../support/database.js";
-import { buildTestApp } from "./helpers.js";
+import { buildTestApp, testEnv } from "./helpers.js";
 
 afterAll(disconnectTestPrisma);
 
@@ -30,9 +30,37 @@ describe("GET /openapi.json", () => {
       "/api/admin/coordinations/{coordinationId}/managers/{userId}",
       "/api/admin/coordinations/{coordinationId}/restore",
       "/api/me",
+      "/api/resources",
+      "/api/resources/managed",
+      "/api/resources/{resourceId}",
+      "/api/resources/{resourceId}/status",
       "/health",
       "/health/ready",
     ]);
+  });
+
+  it("documents the 6 resource operations, tagged and with ErrorResponse refs", async () => {
+    const doc = await getDocument();
+    const operations = [
+      ["get", "/api/resources"],
+      ["get", "/api/resources/managed"],
+      ["post", "/api/resources"],
+      ["patch", "/api/resources/{resourceId}"],
+      ["patch", "/api/resources/{resourceId}/status"],
+      ["delete", "/api/resources/{resourceId}"],
+    ] as const;
+    const ref = { $ref: "#/components/schemas/ErrorResponse" };
+    for (const [method, path] of operations) {
+      const operation = doc.paths[path][method];
+      expect(operation, `${method} ${path}`).toBeDefined();
+      expect(operation.tags).toEqual(["resources"]);
+      expect(operation.responses["401"].content["application/json"].schema).toEqual(ref);
+    }
+    for (const [method, path] of operations.filter(([method]) => method !== "get")) {
+      expect(doc.paths[path][method].responses["403"].content["application/json"].schema).toEqual(ref);
+    }
+    expect(doc.paths["/api/resources"].post.responses["409"].content["application/json"].schema).toEqual(ref);
+    expect(doc.paths["/api/resources/{resourceId}"].delete.responses["409"].content["application/json"].schema).toEqual(ref);
   });
 
   it("documents the 9 admin coordination operations, tagged and with ErrorResponse refs", async () => {
@@ -83,5 +111,44 @@ describe("GET /openapi.json", () => {
   it("carries no examples or descriptions with real data", async () => {
     const text = JSON.stringify(await getDocument());
     expect(text).not.toMatch(/"example"|"examples"|@ufpe\.br|localhost/);
+  });
+});
+
+describe("interactive docs (Swagger UI)", () => {
+  const docsUrls = ["/docs", "/docs/json", "/docs/yaml", "/docs/static/index.html"];
+
+  it("is served in development, from the package itself (no external assets) and with a CSP", async () => {
+    const app = buildTestApp({ env: { ...testEnv, NODE_ENV: "development" } });
+
+    const page = await app.inject({ method: "GET", url: "/docs" });
+    expect(page.statusCode).toBe(200);
+    expect(page.headers["content-type"]).toMatch(/text\/html/);
+    expect(page.headers["content-security-policy"]).toBeDefined();
+    expect(page.body).not.toMatch(/(?:src|href)=["']https?:\/\//);
+
+    const json = await app.inject({ method: "GET", url: "/docs/json" });
+    expect(json.statusCode).toBe(200);
+    const served = await app.inject({ method: "GET", url: "/openapi.json" });
+    expect(Object.keys(json.json().paths).sort()).toEqual(Object.keys(served.json().paths).sort());
+  });
+
+  it("the UI does not change /openapi.json (no docs paths, same components)", async () => {
+    const development = await buildTestApp({ env: { ...testEnv, NODE_ENV: "development" } }).inject({ method: "GET", url: "/openapi.json" });
+    const test = await getDocument();
+    expect(development.json()).toEqual(test);
+    expect(Object.keys(test.paths).some((path) => path.startsWith("/docs"))).toBe(false);
+  });
+
+  it.each(["production", "test"] as const)("answers 404 on every docs URL in %s", async (nodeEnv) => {
+    const env =
+      nodeEnv === "production"
+        ? { ...testEnv, NODE_ENV: nodeEnv, BETTER_AUTH_URL: "https://gira.ufpe.br", FRONTEND_URL: "https://gira.ufpe.br" }
+        : { ...testEnv, NODE_ENV: nodeEnv };
+    const app = buildTestApp({ env });
+    for (const url of docsUrls) {
+      const res = await app.inject({ method: "GET", url });
+      expect(res.statusCode, `${nodeEnv} ${url}`).toBe(404);
+    }
+    expect((await app.inject({ method: "GET", url: "/openapi.json" })).statusCode).toBe(200);
   });
 });

@@ -27,6 +27,26 @@ docker compose up -d --wait db
 docker compose exec db psql -U postgres -d gira -c '\password postgres'
 ```
 
+## Backend novo com Docker
+
+Para desenvolvimento local. O Compose sobe o backend com `NODE_ENV=development` (http, `/docs` aberto). Ele usa o mesmo `.env`, e as variáveis opcionais `GIRA_BACKEND_*` e `GIRA_FRONTEND_URL` estão no `.env.example`. Cadastre `http://localhost:3333/api/auth/callback/google` como URI de redirecionamento no Google Cloud.
+
+```bash
+docker compose up -d --wait backend
+```
+
+O comando sobe o banco, aplica as migrações e inicia o backend em [localhost:3333](http://localhost:3333).
+
+```bash
+curl localhost:3333/health/ready
+# documentação interativa: http://localhost:3333/docs
+docker compose logs -f backend migrate
+docker compose down      # para os serviços e mantém os dados
+docker compose down -v   # também apaga o volume do banco
+```
+
+O backend e o Next compartilham `BETTER_AUTH_SECRET` e o banco, então uma sessão de um vale no outro (aceitável só em desenvolvimento; some com a remoção do Next). Não reaproveite esse `.env` em produção. Em produção use `NODE_ENV=production`, `https://` em `GIRA_BACKEND_URL` e `GIRA_FRONTEND_URL` e a URI do Google com https.
+
 ## Desenvolvimento com Node.js
 
 Para usar `npm run dev` com um PostgreSQL próprio, use Node.js 24 LTS e preencha `DATABASE_URL` no `.env`. Se a conexão usar um pool externo, use `DIRECT_URL` para a conexão direta das migrações.

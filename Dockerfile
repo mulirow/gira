@@ -27,6 +27,22 @@ RUN NEXT_BUILD_STANDALONE=1 \
     BETTER_AUTH_SECRET="$(openssl rand -hex 32)" \
     npm run build
 
+FROM migrate AS backend-build
+COPY --chown=node:node tsconfig.base.json ./
+COPY --chown=node:node backend ./backend
+# prisma.config.ts reads DATABASE_URL; generate only needs a placeholder.
+RUN DATABASE_URL=postgresql://127.0.0.1:5432/gira npm run db:generate -w backend
+RUN npm run build -w backend
+
+FROM base AS backend
+ENV NODE_ENV=production
+COPY --from=backend-build /app/node_modules ./node_modules
+COPY --from=backend-build /app/backend/package.json ./backend/package.json
+COPY --from=backend-build /app/backend/dist ./backend/dist
+USER node
+EXPOSE 3333
+CMD ["node", "backend/dist/server.js"]
+
 FROM base AS app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \

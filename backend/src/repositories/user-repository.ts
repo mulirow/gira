@@ -7,6 +7,15 @@ export function createUserRepository(prisma: PrismaClient): UserStore {
       return (await prisma.user.count({ where: { id: userId } })) > 0;
     },
 
+    async managedCoordinationIds(userId: string): Promise<string[]> {
+      const links = await prisma.coordinationManager.findMany({
+        where: { managerId: userId },
+        select: { coordinationId: true },
+        orderBy: { coordinationId: "asc" },
+      });
+      return links.map((link) => link.coordinationId);
+    },
+
     async findProfile(userId: string): Promise<UserProfile | null> {
       const user = await prisma.user.findUnique({
         where: { id: userId },
