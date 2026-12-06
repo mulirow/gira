@@ -1,7 +1,30 @@
+import { isIP } from "node:net";
 import { z } from "zod";
 import { parseMailbox } from "../domain/mail.js";
 
 const httpUrl = z.url({ protocol: /^https?$/ });
+
+// Entries accepted by Fastify's trustProxy (proxy-addr): a named range, or an IP / CIDR.
+const PROXY_NAMES = new Set(["loopback", "linklocal", "uniquelocal"]);
+
+function isProxyEntry(entry: string): boolean {
+  if (PROXY_NAMES.has(entry)) return true;
+  const [address = "", prefix, ...rest] = entry.split("/");
+  if (rest.length > 0 || isIP(address) === 0) return false;
+  if (prefix === undefined) return true;
+  const max = isIP(address) === 4 ? 32 : 128;
+  return /^\d{1,3}$/.test(prefix) && Number(prefix) <= max;
+}
+
+// Empty means "trust nobody" (outside production). Entries are separated by commas.
+function isProxyList(value: string): boolean {
+  return value === "" || value.split(",").every((entry) => isProxyEntry(entry.trim()));
+}
+
+// A /0 range would make every client a trusted proxy.
+function trustsEveryone(value: string): boolean {
+  return value.split(",").some((entry) => entry.trim().endsWith("/0"));
+}
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]),
@@ -14,6 +37,8 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().min(1),
   GOOGLE_CLIENT_SECRET: z.string().min(1),
   FRONTEND_URL: httpUrl,
+  // Proxies whose X-Forwarded-For is believed: loopback, uniquelocal, linklocal, or IPs/CIDRs (comma separated).
+  TRUST_PROXY: z.string().refine(isProxyList),
   SMTP_HOST: z.string().min(1),
   SMTP_PORT: z.coerce.number().int().min(1).max(65535),
   // true: implicit TLS (465); false: STARTTLS (required by the adapter in production).
@@ -40,6 +65,7 @@ const envSchemaWithRules = envSchema.superRefine((env, ctx) => {
     refuse(env.SMTP_USER === "" ? "SMTP_USER" : "SMTP_PASSWORD", "user and password must be set together");
   }
   if (env.NODE_ENV !== "production") return;
+  if (env.TRUST_PROXY.trim() === "" || trustsEveryone(env.TRUST_PROXY)) refuse("TRUST_PROXY", "must name the proxy in production");
   if (env.SMTP_USER === "") refuse("SMTP_USER", "authentication is required in production");
   if (env.SMTP_PASSWORD === "") refuse("SMTP_PASSWORD", "authentication is required in production");
   if (EXAMPLE_SMTP_HOSTS.has(env.SMTP_HOST.toLowerCase())) refuse("SMTP_HOST", "example value in production");

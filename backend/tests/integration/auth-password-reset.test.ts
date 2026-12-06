@@ -275,3 +275,22 @@ describe("logs", () => {
     for (const secret of [user.email, token, NEW_PASSWORD, PASSWORD]) expect(log).not.toContain(secret);
   });
 });
+
+describe("forwarded host from a trusted proxy", () => {
+  it("does not change the link in the e-mail", async () => {
+    const mailer = createFakeMailer();
+    const app = buildTestApp({ env: { ...testEnv, TRUST_PROXY: "10.0.0.0/8" }, mailer });
+    const user = await passwordAccount(app);
+    await app.inject({
+      method: "POST",
+      url: "/api/auth/request-password-reset",
+      remoteAddress: "10.4.4.4",
+      headers: { ...headers, "x-forwarded-host": "evil.test", "x-forwarded-proto": "http", "x-forwarded-for": "203.0.113.9" },
+      payload: { email: user.email },
+    });
+    await tick();
+    expect(mailer.messages).toHaveLength(1);
+    expect(mailer.messages[0]?.text).toContain(`${frontend}/reset-password#token=`);
+    expect(mailer.messages[0]?.text).not.toContain("evil.test");
+  });
+});

@@ -15,6 +15,7 @@ const placeholderEnv: Env = {
   BETTER_AUTH_SECRET: "placeholder-placeholder-placeholder-1234",
   GOOGLE_CLIENT_ID: "placeholder",
   GOOGLE_CLIENT_SECRET: "placeholder",
+  TRUST_PROXY: "",
   FRONTEND_URL: "http://localhost:5173",
   SMTP_HOST: "127.0.0.1",
   SMTP_PORT: 1,

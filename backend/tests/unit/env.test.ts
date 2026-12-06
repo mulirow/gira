@@ -8,6 +8,7 @@ const auth = {
   GOOGLE_CLIENT_ID: "client-id",
   GOOGLE_CLIENT_SECRET: "client-secret",
   FRONTEND_URL: "http://localhost:5173",
+  TRUST_PROXY: "loopback",
 };
 const runtime = { NODE_ENV: "development", HOST: "127.0.0.1", PORT: "3333", LOG_LEVEL: "info" };
 const smtp = {
@@ -231,5 +232,44 @@ describe("loadEnv SMTP keys", () => {
     it("accepts the example values in development", () => {
       expect(loadEnv({ ...production, NODE_ENV: "development", SMTP_HOST: "mailpit", SMTP_USER: "", SMTP_PASSWORD: "", MAIL_FROM: "a@gira.local", BETTER_AUTH_URL: "http://localhost:5173" }).SMTP_HOST).toBe("mailpit");
     });
+  });
+});
+
+describe("loadEnv TRUST_PROXY", () => {
+  const production = {
+    ...base,
+    NODE_ENV: "production",
+    BETTER_AUTH_URL: "https://gira.ufpe.br",
+    FRONTEND_URL: "https://gira.ufpe.br",
+    BETTER_AUTH_SECRET: "real-secret-real-secret-real-secret-12",
+    GOOGLE_CLIENT_ID: "123456-real.apps.googleusercontent.com",
+    GOOGLE_CLIENT_SECRET: "real-client-secret",
+    DATABASE_URL: "postgresql://postgres:senha-real@db:5432/gira",
+    ...realSmtp,
+  };
+
+  it("is required (absence is an error, empty is not outside production)", () => {
+    const rest: Record<string, string> = { ...base };
+    delete rest.TRUST_PROXY;
+    expect(() => loadEnv(rest)).toThrow(/TRUST_PROXY/);
+    expect(loadEnv({ ...base, TRUST_PROXY: "" }).TRUST_PROXY).toBe("");
+  });
+
+  it.each(["loopback", "uniquelocal", "linklocal", "10.0.0.0/8", "172.18.0.5", "::1", "fd00::/8", "loopback, 10.0.0.0/8"])(
+    "accepts %j",
+    (value) => {
+      expect(loadEnv({ ...base, TRUST_PROXY: value }).TRUST_PROXY).toBe(value);
+      expect(loadEnv({ ...production, TRUST_PROXY: value }).TRUST_PROXY).toBe(value);
+    },
+  );
+
+  it.each(["true", "*", "2", "nginx", "10.0.0.0/33", "10.0.0.0/8/1", "loopback,,", "evil.example"])("rejects %j, citing only the key", (value) => {
+    const run = () => loadEnv({ ...base, TRUST_PROXY: value });
+    expect(run).toThrow(/TRUST_PROXY/);
+    expect(run).not.toThrow(/evil\.example/);
+  });
+
+  it.each(["", "  ", "0.0.0.0/0", "::/0", "loopback,0.0.0.0/0"])("is refused in production: %j", (value) => {
+    expect(() => loadEnv({ ...production, TRUST_PROXY: value })).toThrow(/TRUST_PROXY/);
   });
 });

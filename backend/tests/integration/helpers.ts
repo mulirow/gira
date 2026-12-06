@@ -16,6 +16,7 @@ export const testEnv: Env = {
   GOOGLE_CLIENT_ID: "gira-test.apps.googleusercontent.com",
   GOOGLE_CLIENT_SECRET: "gira-test-secret",
   FRONTEND_URL: "http://localhost:5173",
+  TRUST_PROXY: "loopback",
   // Inert: the closed port 1 means no test can send an e-mail by accident.
   SMTP_HOST: "127.0.0.1",
   SMTP_PORT: 1,

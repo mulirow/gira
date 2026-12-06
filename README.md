@@ -49,7 +49,7 @@ Depois ponha o `GOOGLE_CLIENT_ID` e o `GOOGLE_CLIENT_SECRET` reais no `.env` (e,
 
 Com `NODE_ENV=development`, o cookie de sessão fica sem `Secure` (http). Produção exige `NODE_ENV=production` e `APP_URL` com `https://`; o backend recusa http nesse modo. Os valores dos exemplos servem só para localhost: em produção troque `BETTER_AUTH_SECRET`, a senha do banco (`POSTGRES_PASSWORD` e `DATABASE_URL`) e as credenciais do Google; o backend não sobe em produção com o segredo `dev-only-…`, a senha `gira_dev_password` ou os placeholders do Google.
 
-**Este `compose.yaml` não vai para produção antes da TASK-012.** Atrás do `web`, o backend ainda não confia no proxy (`trustProxy` desligado), então todos os pedidos chegam com o IP do container e o limite de 10 logins/min vira um balde único para todos os usuários. Serve para desenvolvimento e homologação.
+O `web` repassa o IP do cliente em `X-Forwarded-For` (sobrescrevendo o que o cliente mandar) e o backend confia só nele (`TRUST_PROXY=uniquelocal`), então o rate limit é por cliente. Este Compose não traz TLS nem o Postgres com role separada: para produção ainda faltam o HTTPS na frente do `web`, os segredos reais e o acesso ao Grafana por túnel SSH (veja Observabilidade).
 
 ### Comandos úteis
 
@@ -135,6 +135,32 @@ O e2e usa Playwright com Chromium e lê as portas de `e2e/.env`. Ele compila o b
 npx playwright install chromium --only-shell
 npm run test:e2e
 ```
+
+## Observabilidade
+
+Sobe junto com o app: `docker compose up --build -d --wait` já inclui Prometheus, Loki, Grafana Alloy, Grafana e um proxy somente leitura do Docker (`--profile observability` não é mais necessário; se for passado, não muda nada).
+
+O Grafana abre em `http://localhost:<GRAFANA_PORT>` ([localhost:3000](http://localhost:3000) com o exemplo), só em `127.0.0.1`, com o usuário `admin` e a senha de `GRAFANA_ADMIN_PASSWORD`. O dashboard **Gira — visão geral** já vem provisionado, com: requisições por segundo; latência p50 e p95 por rota; taxa de 4xx e 5xx por rota; reservas por ação (por hora); 429 por rota de autenticação; negações de autorização; memória e CPU do processo; e os logs do backend com nível `warn` ou pior. Os logs do Loki têm os rótulos `service`, `env` e `level`; filtre por `requestId` no texto (`{service="backend"} |= "<requestId>"`), nunca como rótulo.
+
+- O Prometheus raspa `backend:3333/metrics` a cada 15 s. O `/metrics` só existe na rede interna: o `web` nunca o encaminha. Prometheus e Loki guardam **7 dias** e não publicam porta.
+- O Alloy lê os logs só de `backend` e `web` (nunca do banco, do Mailpit nem da própria stack) pelo `docker-api`, um proxy de leitura do socket do Docker: só o `docker-api` monta o socket, e o Alloy roda sem root, sem socket e sem capacidades.
+- **Consumo medido** (`docker stats --no-stream`, app ocioso): a stack de observabilidade soma cerca de 510 MiB (Grafana ~200, Loki ~150, Prometheus ~90, Alloy ~40, proxy ~25); app, banco e Mailpit somam cerca de 135 MiB. Total em torno de 650 MiB. Meça de novo no seu servidor.
+
+### Em produção
+
+Só o `web` e o Grafana publicam porta, ambos em `127.0.0.1`. Para abrir o Grafana, use um túnel SSH (nunca publique a porta):
+
+```bash
+ssh -L 3000:127.0.0.1:<GRAFANA_PORT> <usuario>@<servidor>   # depois abra http://localhost:3000
+```
+
+Com `NODE_ENV=production`, o serviço `config-check` impede a subida do Grafana se `GRAFANA_ADMIN_PASSWORD` tiver menos de 12 caracteres, for `admin` ou começar com `dev-only-`. Atenção: a senha só vale na criação do volume `grafana-data`; um volume criado em desenvolvimento mantém a senha antiga. Troque na primeira subida em produção usando um volume novo, ou depois com (digite a senha quando pedido, sem passá-la na linha de comando):
+
+```bash
+docker compose exec grafana grafana cli admin reset-admin-password --password-from-stdin
+```
+
+O proxy `docker-api` ainda permite ler `GET /containers/*` (inclusive o `inspect`, que mostra as variáveis de ambiente dos containers): quem dominar o Alloy lê segredos, mas não controla o host. Veja `docs/architecture.md` §15. Os logs guardam IP de cliente (access log do `web`) e `userId` por 7 dias, para segurança e operação.
 
 ## Integração contínua
 

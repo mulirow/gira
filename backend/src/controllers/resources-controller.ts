@@ -1,5 +1,6 @@
 import type { FastifyRequest } from "fastify";
 import type { CatalogFilters, NewResource, OperationalStatus } from "../domain/resource.js";
+import type { Metrics } from "../lib/metrics.js";
 import { DomainError } from "../lib/errors.js";
 import { requireActor } from "../plugins/auth.js";
 import * as service from "../services/resource-service.js";
@@ -12,7 +13,7 @@ interface EventFields {
   operationalStatus?: OperationalStatus;
 }
 
-export function createResourcesController(deps: service.ResourceDeps) {
+export function createResourcesController(deps: service.ResourceDeps, metrics: Pick<Metrics, "countAuthzDenied">) {
   function logEvent(request: FastifyRequest, event: Event, fields: EventFields) {
     request.log.info({ event, ...fields }, event);
   }
@@ -27,6 +28,7 @@ export function createResourcesController(deps: service.ResourceDeps) {
       return await action(requireActor(request));
     } catch (error) {
       if (error instanceof DomainError && error.code === "FORBIDDEN") {
+        metrics.countAuthzDenied();
         request.log.warn({ event: "authz.denied", route: request.routeOptions.url, ...ids }, "authz.denied");
       }
       throw error;

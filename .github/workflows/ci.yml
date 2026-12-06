@@ -117,6 +117,14 @@ jobs:
         run: |
           docker compose config -q
           docker compose -f compose.dev.yaml config -q
+      - name: Guarda da senha do Grafana (config-check)
+        run: |
+          if docker compose run --rm -T -e NODE_ENV=production -e GRAFANA_ADMIN_PASSWORD=dev-only-x config-check; then
+            echo "config-check deveria recusar a senha de exemplo em producao" >&2
+            exit 1
+          fi
+          docker compose run --rm -T -e NODE_ENV=development -e GRAFANA_ADMIN_PASSWORD=dev-only-x config-check
+          docker compose run --rm -T -e NODE_ENV=production -e GRAFANA_ADMIN_PASSWORD=uma-senha-longa-de-teste config-check
       - run: docker build --target backend -t gira-backend .
       - run: docker build --target migrate -t gira-migrate .
       - run: docker build --target web -t gira-web .
