@@ -112,10 +112,9 @@ services:
       timeout: 3s
       retries: 30
 
-  # Observabilidade (profile "observability"): docker compose --profile observability up --build -d --wait
+  # Observabilidade (sempre ligada): Prometheus, Loki, Alloy e Grafana.
   prometheus:
     <<: *hardening
-    profiles: [observability]
     image: prom/prometheus:v3.16.0
     user: "65534:65534"
     command:
@@ -139,7 +138,6 @@ services:
 
   loki:
     <<: *hardening
-    profiles: [observability]
     image: grafana/loki:3.7.11
     user: "10001:10001"
     command: ["-config.file=/etc/loki/loki.yml"]
@@ -151,14 +149,13 @@ services:
     read_only: true
     tmpfs:
       - /tmp
-    # A imagem do Loki não tem wget nem curl, então não há healthcheck.
+    # A imagem não tem shell nem wget: a prontidão é verificada pelo passo loki-ready.
 
-  # Serviço mais privilegiado: o socket do Docker, mesmo :ro, dá controle do host a quem dominar o Alloy.
-  # Sem portas, só na rede observability. Veja docs/architecture.md (§ Observabilidade) antes de produção.
+  # Só o docker-api monta o socket do Docker; o Alloy lê pelo proxy somente leitura (tcp://docker-api:2375).
   alloy:
     <<: *hardening
-    profiles: [observability]
     image: grafana/alloy:v1.22.0
+    user: "65534:65534"
     command:
       - run
       - --storage.path=/tmp/alloy
@@ -169,19 +166,119 @@ services:
       GIRA_ENV: "${NODE_ENV:?Defina NODE_ENV no .env}"
     volumes:
       - ./infra/observability/alloy.alloy:/etc/alloy/config.alloy:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - observability
+      - docker-api
     read_only: true
     tmpfs:
       - /tmp
     depends_on:
+      docker-api:
+        condition: service_healthy
+      loki-ready:
+        condition: service_completed_successfully
+
+  # Proxy somente leitura do socket do Docker. Sem porta, numa rede interna que só o Alloy compartilha.
+  # Roda como root do container (dono do socket) sem nenhuma capacidade.
+  docker-api:
+    <<: *hardening
+    image: tecnativa/docker-socket-proxy:3.4
+    environment:
+      LOG_LEVEL: warning
+      CONTAINERS: "1"
+      NETWORKS: "1"
+      PING: "1"
+      POST: "0"
+      EVENTS: "0"
+      VERSION: "0"
+      INFO: "0"
+      EXEC: "0"
+      IMAGES: "0"
+      VOLUMES: "0"
+      BUILD: "0"
+      COMMIT: "0"
+      SECRETS: "0"
+      SYSTEM: "0"
+      AUTH: "0"
+      SWARM: "0"
+      NODES: "0"
+      PLUGINS: "0"
+      SERVICES: "0"
+      TASKS: "0"
+      CONFIGS: "0"
+      DISTRIBUTION: "0"
+      SESSION: "0"
+      GRPC: "0"
+      ALLOW_START: "0"
+      ALLOW_STOP: "0"
+      ALLOW_RESTARTS: "0"
+      ALLOW_PAUSE: "0"
+      ALLOW_UNPAUSE: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./infra/observability/docker-api.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+    networks:
+      - docker-api
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
+      - /var/lib/haproxy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2375/_ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # A imagem do Loki não tem shell, wget nem curl: um passo de uso único espera o /ready dele.
+  loki-ready:
+    <<: *hardening
+    image: busybox:1.37.0
+    user: "65534:65534"
+    command:
+      - sh
+      - -c
+      - |
+        i=0
+        until wget -q -O /dev/null http://loki:3100/ready; do
+          i=$$((i + 1))
+          [ "$$i" -ge 60 ] && { echo "loki nao ficou pronto" >&2; exit 1; }
+          sleep 2
+        done
+    networks:
+      - observability
+    read_only: true
+    depends_on:
       loki:
         condition: service_started
 
+  # Recusa a senha de exemplo do Grafana fora do desenvolvimento. Sem rede; só lê as duas variáveis.
+  config-check:
+    <<: *hardening
+    image: busybox:1.37.0
+    user: "65534:65534"
+    network_mode: none
+    read_only: true
+    restart: "no"
+    environment:
+      NODE_ENV: "${NODE_ENV:?Defina NODE_ENV no .env}"
+      GRAFANA_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?Defina GRAFANA_ADMIN_PASSWORD no .env}"
+    command:
+      - sh
+      - -c
+      - |
+        if [ "$$NODE_ENV" = production ]; then
+          case "$$GRAFANA_ADMIN_PASSWORD" in
+            dev-only-*|admin) bad=1 ;;
+          esac
+          if [ -n "$$bad" ] || [ "$${#GRAFANA_ADMIN_PASSWORD}" -lt 12 ]; then
+            echo "GRAFANA_ADMIN_PASSWORD recusada em producao: use 12 ou mais caracteres e nao use o valor de exemplo" >&2
+            exit 1
+          fi
+        fi
+
   grafana:
     <<: *hardening
-    profiles: [observability]
     image: grafana/grafana:13.0.14
     environment:
       GF_SECURITY_ADMIN_USER: admin
@@ -204,10 +301,12 @@ services:
     tmpfs:
       - /tmp
     depends_on:
+      config-check:
+        condition: service_completed_successfully
       prometheus:
         condition: service_healthy
-      loki:
-        condition: service_started
+      loki-ready:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
       interval: 5s
@@ -218,6 +317,9 @@ networks:
   database:
     internal: true
   observability:
+  # Só o docker-api e o Alloy; sem rota para fora.
+  docker-api:
+    internal: true
 
 volumes:
   postgres-data:
