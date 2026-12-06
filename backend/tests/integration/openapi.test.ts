@@ -123,6 +123,16 @@ describe("GET /openapi.json", () => {
     expect(created.properties).not.toHaveProperty("userId");
   });
 
+  it("documents the body of approve, cancel and manager-cancel as optional, and reject's as required", async () => {
+    const doc = await getDocument();
+    for (const action of ["approve", "cancel", "manager-cancel"]) {
+      const body = doc.paths[`/api/bookings/{bookingId}/${action}`].post.requestBody;
+      expect(body.required, action).toBe(false);
+      expect(body.content["application/json"].schema).toEqual({ type: "object", properties: {}, additionalProperties: false });
+    }
+    expect(doc.paths["/api/bookings/{bookingId}/reject"].post.requestBody.required).toBe(true);
+  });
+
   it("registers ErrorResponse as a component", async () => {
     const doc = await getDocument();
     const component = doc.components.schemas.ErrorResponse;

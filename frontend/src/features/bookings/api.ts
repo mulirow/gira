@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { client, type Json } from "@/api/client";
+import { client, type Json, type RequestBody } from "@/api/client";
 import type { paths } from "@/api/schema";
 import { useMe } from "@/features/auth/use-me";
 import { idSchema } from "@/lib/schemas";
@@ -66,10 +66,7 @@ function useBookingMutation<TVariables, TResult = unknown>(mutationFn: (variable
   });
 }
 
-// The generated types ask for a body on these POSTs; the endpoints take none, so nothing is sent.
-const NO_BODY = undefined as never;
-
-export type BookingRequestBody = { resourceId: string; startsAt: string; endsAt: string };
+export type BookingRequestBody = RequestBody<paths["/api/bookings"]["post"]>;
 
 export function useRequestBooking() {
   return useBookingMutation(async ({ resourceId, startsAt, endsAt }: BookingRequestBody) => {
@@ -80,13 +77,13 @@ export function useRequestBooking() {
 
 export function useCancelBooking(bookingId: string) {
   return useBookingMutation(async () => {
-    await client.POST("/api/bookings/{bookingId}/cancel", { params: { path: { bookingId: idSchema.parse(bookingId) } }, body: NO_BODY });
+    await client.POST("/api/bookings/{bookingId}/cancel", { params: { path: { bookingId: idSchema.parse(bookingId) } } });
   });
 }
 
 export function useApproveBooking(bookingId: string) {
   return useBookingMutation(async () => {
-    await client.POST("/api/bookings/{bookingId}/approve", { params: { path: { bookingId: idSchema.parse(bookingId) } }, body: NO_BODY });
+    await client.POST("/api/bookings/{bookingId}/approve", { params: { path: { bookingId: idSchema.parse(bookingId) } } });
   });
 }
 
@@ -103,7 +100,6 @@ export function useManagerCancelBooking(bookingId: string) {
   return useBookingMutation(async () => {
     await client.POST("/api/bookings/{bookingId}/manager-cancel", {
       params: { path: { bookingId: idSchema.parse(bookingId) } },
-      body: NO_BODY,
     });
   });
 }

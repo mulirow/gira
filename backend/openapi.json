@@ -2170,20 +2170,13 @@
           "bookings"
         ],
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "application/json": {
               "schema": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {},
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
               }
             }
           }
@@ -2309,20 +2302,13 @@
           "bookings"
         ],
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "application/json": {
               "schema": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {},
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
               }
             }
           }
@@ -2610,20 +2596,13 @@
           "bookings"
         ],
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "application/json": {
               "schema": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {},
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
               }
             }
           }

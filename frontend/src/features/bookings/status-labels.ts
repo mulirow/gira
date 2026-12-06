@@ -1,4 +1,6 @@
-export type BookingStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELED";
+import type { Booking } from "./api";
+
+export type BookingStatus = Booking["status"];
 
 export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
   PENDING: "Pendente",

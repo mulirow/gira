@@ -258,3 +258,23 @@ test("id de gestor com '..' vindo da API nunca vira requisição", async () => {
   server.events.removeAllListeners();
   expect(requests).toEqual([]);
 });
+
+test("a coordenação recém-criada fica selecionada", async () => {
+  mockMe(admin);
+  const created = { id: "c9", name: "Nova", isActive: true, resourceCount: 0, managers: [] };
+  let list: unknown[] = [active];
+  server.use(
+    http.get("/api/admin/coordinations", () => HttpResponse.json(list)),
+    http.post("/api/admin/coordinations", () => {
+      list = [active, created];
+      return HttpResponse.json(created, { status: 201 });
+    }),
+  );
+  const { router } = renderRoutes(routes, "/admin/coordinations");
+  await userEvent.type(await screen.findByRole("textbox", { name: "Nome da nova coordenação" }), "Nova");
+  await userEvent.click(screen.getByRole("button", { name: "Criar coordenação" }));
+
+  expect(await screen.findByRole("region", { name: "Nova" })).toBeInTheDocument();
+  expect(router.state.location.search).toBe("?coordinationId=c9");
+  expect(screen.getByRole("link", { name: /Nova/ })).toHaveAttribute("aria-current", "page");
+});

@@ -16,7 +16,7 @@
     "test": "vitest run --reporter=dot",
     "test:unit": "vitest run --project unit --reporter=dot",
     "test:integration": "vitest run --project integration --reporter=dot",
-    "db:generate": "prisma generate --generator backend",
+    "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy"
   },
   "dependencies": {
