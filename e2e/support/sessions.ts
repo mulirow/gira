@@ -29,3 +29,9 @@ export async function signInAs(context: BrowserContext, userId: string) {
 }
 
 export const uid = () => randomUUID().slice(0, 8);
+
+// Scrypt hash in the same format better-auth verifies at sign-in (lets a test seed a password account
+// without spending the sign-up rate limit).
+export async function hashPassword(password: string) {
+  return (await testAuth.$context).password.hash(password);
+}

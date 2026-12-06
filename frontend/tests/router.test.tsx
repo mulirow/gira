@@ -9,7 +9,9 @@ beforeEach(() => {
   server.use(http.get("/api/bookings/mine", () => HttpResponse.json([])));
 });
 
-vi.mock("@/features/auth/auth-client", () => ({ authClient: { signIn: { social: vi.fn() }, signOut: vi.fn() } }));
+vi.mock("@/features/auth/auth-client", () => ({
+  authClient: { signIn: { social: vi.fn(), email: vi.fn() }, signUp: { email: vi.fn() }, signOut: vi.fn() },
+}));
 
 test("/ redireciona para o painel", async () => {
   mockMe();
@@ -122,4 +124,29 @@ test("/admin/users só abre para admin; outros voltam ao painel sem chamar a API
   mockMe({ id: "u1", name: "Maria Souza", email: "m@example.test", image: null, isAdmin: true, managedCoordinationIds: [] });
   renderRoutes(routes, "/admin/users");
   expect(await screen.findByRole("heading", { name: "Administradores", level: 1 })).toBeInTheDocument();
+});
+
+test.each([
+  ["/signup", "Criar conta"],
+  ["/forgot-password", "Esqueci a senha"],
+  ["/reset-password", "Nova senha"],
+])("sem sessão %s abre a tela pública", async (path, title) => {
+  mockMe(null);
+  const { router } = renderRoutes(routes, path);
+  expect(await screen.findByRole("heading", { level: 1, name: title })).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe(path);
+});
+
+test.each(["/signup", "/forgot-password"])("com sessão %s vai para o painel", async (path) => {
+  mockMe();
+  const { router } = renderRoutes(routes, path);
+  expect(await screen.findByRole("heading", { name: "Minhas solicitações" })).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe("/dashboard");
+});
+
+test("com sessão /reset-password continua abrindo", async () => {
+  mockMe();
+  const { router } = renderRoutes(routes, "/reset-password");
+  expect(await screen.findByRole("heading", { level: 1, name: "Nova senha" })).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe("/reset-password");
 });

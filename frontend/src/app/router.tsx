@@ -8,13 +8,19 @@ import { BookingsPage } from "@/pages/bookings-page";
 import { DashboardPage } from "@/pages/dashboard-page";
 import { LoginPage } from "@/pages/login-page";
 import { ManageResourcesPage } from "@/pages/manage-resources-page";
+import { ForgotPasswordPage } from "@/pages/forgot-password-page";
 import { ReviewPage } from "@/pages/review-page";
 import { NotFoundPage } from "@/pages/not-found-page";
+import { ResetPasswordPage } from "@/pages/reset-password-page";
 import { ResourcesPage } from "@/pages/resources-page";
+import { SignupPage } from "@/pages/signup-page";
 
 export const routes: RouteObject[] = [
   { path: "/", element: <Navigate to="/dashboard" replace /> },
   { path: "/login", element: <LoginPage /> },
+  { path: "/signup", element: <SignupPage /> },
+  { path: "/forgot-password", element: <ForgotPasswordPage /> },
+  { path: "/reset-password", element: <ResetPasswordPage /> },
   {
     element: <RequireAuth />,
     children: [

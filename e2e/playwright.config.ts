@@ -3,8 +3,8 @@ import { loadE2eEnv } from "./support/env.ts";
 
 const { apiPort, webPort } = loadE2eEnv();
 const origin = `http://localhost:${webPort}`;
-const { DATABASE_URL, BETTER_AUTH_SECRET } = process.env;
-if (!DATABASE_URL || !BETTER_AUTH_SECRET) {
+const { DATABASE_URL, BETTER_AUTH_SECRET, SMTP_HOST, SMTP_PORT } = process.env;
+if (!DATABASE_URL || !BETTER_AUTH_SECRET || !SMTP_HOST || !SMTP_PORT) {
   throw new Error("Run `npm run test:e2e`: it starts the disposable database and sets the environment.");
 }
 
@@ -45,9 +45,9 @@ export default defineConfig({
         FRONTEND_URL: origin,
         GOOGLE_CLIENT_ID: "e2e.apps.googleusercontent.com",
         GOOGLE_CLIENT_SECRET: "e2e-not-a-real-secret",
-        // Inert: no e2e flow sends e-mail yet, so nothing listens on this closed port.
-        SMTP_HOST: "127.0.0.1",
-        SMTP_PORT: "1",
+        // The disposable Mailpit started by run-e2e.mjs.
+        SMTP_HOST,
+        SMTP_PORT,
         SMTP_SECURE: "false",
         SMTP_USER: "",
         SMTP_PASSWORD: "",
