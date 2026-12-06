@@ -12,13 +12,8 @@
 
 # testing
 /coverage
-
-# next.js
-/.next/
-/out/
-
-# production
-/build
+/test-results/
+/playwright-report/
 
 # misc
 .DS_Store
@@ -32,12 +27,15 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
-
-# vercel
-.vercel
+!.env.example
 
 # typescript
 *.tsbuildinfo
-next-env.d.ts
 
-/src/generated/prisma
+# backend
+/backend/dist
+/backend/src/generated
+/backend/node_modules
+/.maestri/roles/*/*.md
+/e2e/test-results/
+/e2e/playwright-report/

@@ -1,0 +1,328 @@
+x-database-environment: &database-environment
+  DATABASE_URL: "postgresql://postgres:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@db:5432/gira"
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  web:
+    <<: *hardening
+    build:
+      context: .
+      target: web
+    ports:
+      - "127.0.0.1:${APP_PORT:?Defina APP_PORT no .env}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  backend:
+    <<: *hardening
+    build:
+      context: .
+      target: backend
+    environment:
+      <<: *database-environment
+      NODE_ENV: "${NODE_ENV:?Defina NODE_ENV no .env}"
+      TRUST_PROXY: "${TRUST_PROXY:?Defina TRUST_PROXY no .env}"
+      HOST: 0.0.0.0
+      PORT: "3333"
+      LOG_LEVEL: "${LOG_LEVEL:?Defina LOG_LEVEL no .env}"
+      BETTER_AUTH_URL: "${APP_URL:?Defina APP_URL no .env}"
+      FRONTEND_URL: "${APP_URL:?Defina APP_URL no .env}"
+      BETTER_AUTH_SECRET: "${BETTER_AUTH_SECRET:?Defina BETTER_AUTH_SECRET no .env}"
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:?Defina GOOGLE_CLIENT_ID no .env}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:?Defina GOOGLE_CLIENT_SECRET no .env}"
+      SMTP_HOST: "${SMTP_HOST:?Defina SMTP_HOST no .env}"
+      SMTP_PORT: "${SMTP_PORT:?Defina SMTP_PORT no .env}"
+      SMTP_SECURE: "${SMTP_SECURE:?Defina SMTP_SECURE no .env}"
+      SMTP_USER: "${SMTP_USER?Defina SMTP_USER no .env (pode ficar vazio)}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD?Defina SMTP_PASSWORD no .env (pode ficar vazio)}"
+      MAIL_FROM: "${MAIL_FROM:?Defina MAIL_FROM no .env}"
+    networks:
+      - default
+      - database
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3333/health/ready').then(response => process.exit(response.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # Coletor de e-mail só para desenvolvimento: sem autenticação, UI só em 127.0.0.1, SMTP só na rede interna.
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    user: "65534:65534"
+    environment:
+      MP_DATABASE: /tmp/mailpit.db
+      MP_MAX_MESSAGES: "100"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:?Defina MAILPIT_UI_PORT no .env}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  migrate:
+    <<: *hardening
+    build:
+      context: .
+      target: migrate
+    environment: *database-environment
+    networks:
+      - database
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:16.10-bookworm
+    environment:
+      POSTGRES_DB: gira
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}"
+    networks:
+      - database
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "gira"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Observabilidade (sempre ligada): Prometheus, Loki, Alloy e Grafana.
+  prometheus:
+    <<: *hardening
+    image: prom/prometheus:v3.16.0
+    user: "65534:65534"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./infra/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks:
+      - observability
+      - default
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  loki:
+    <<: *hardening
+    image: grafana/loki:3.7.11
+    user: "10001:10001"
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./infra/observability/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    networks:
+      - observability
+    read_only: true
+    tmpfs:
+      - /tmp
+    # A imagem não tem shell nem wget: a prontidão é verificada pelo passo loki-ready.
+
+  # Só o docker-api monta o socket do Docker; o Alloy lê pelo proxy somente leitura (tcp://docker-api:2375).
+  alloy:
+    <<: *hardening
+    image: grafana/alloy:v1.22.0
+    user: "65534:65534"
+    command:
+      - run
+      - --storage.path=/tmp/alloy
+      - --server.http.listen-addr=127.0.0.1:12345
+      - /etc/alloy/config.alloy
+    environment:
+      COMPOSE_PROJECT_NAME: "${COMPOSE_PROJECT_NAME}"
+      GIRA_ENV: "${NODE_ENV:?Defina NODE_ENV no .env}"
+    volumes:
+      - ./infra/observability/alloy.alloy:/etc/alloy/config.alloy:ro
+    networks:
+      - observability
+      - docker-api
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      docker-api:
+        condition: service_healthy
+      loki-ready:
+        condition: service_completed_successfully
+
+  # Proxy somente leitura do socket do Docker. Sem porta, numa rede interna que só o Alloy compartilha.
+  # Roda como root do container (dono do socket) sem nenhuma capacidade.
+  docker-api:
+    <<: *hardening
+    image: tecnativa/docker-socket-proxy:3.4
+    environment:
+      LOG_LEVEL: warning
+      CONTAINERS: "1"
+      NETWORKS: "1"
+      PING: "1"
+      POST: "0"
+      EVENTS: "0"
+      VERSION: "0"
+      INFO: "0"
+      EXEC: "0"
+      IMAGES: "0"
+      VOLUMES: "0"
+      BUILD: "0"
+      COMMIT: "0"
+      SECRETS: "0"
+      SYSTEM: "0"
+      AUTH: "0"
+      SWARM: "0"
+      NODES: "0"
+      PLUGINS: "0"
+      SERVICES: "0"
+      TASKS: "0"
+      CONFIGS: "0"
+      DISTRIBUTION: "0"
+      SESSION: "0"
+      GRPC: "0"
+      ALLOW_START: "0"
+      ALLOW_STOP: "0"
+      ALLOW_RESTARTS: "0"
+      ALLOW_PAUSE: "0"
+      ALLOW_UNPAUSE: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./infra/observability/docker-api.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+    networks:
+      - docker-api
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
+      - /var/lib/haproxy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2375/_ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # A imagem do Loki não tem shell, wget nem curl: um passo de uso único espera o /ready dele.
+  loki-ready:
+    <<: *hardening
+    image: busybox:1.37.0
+    user: "65534:65534"
+    command:
+      - sh
+      - -c
+      - |
+        i=0
+        until wget -q -O /dev/null http://loki:3100/ready; do
+          i=$$((i + 1))
+          [ "$$i" -ge 60 ] && { echo "loki nao ficou pronto" >&2; exit 1; }
+          sleep 2
+        done
+    networks:
+      - observability
+    read_only: true
+    depends_on:
+      loki:
+        condition: service_started
+
+  # Recusa a senha de exemplo do Grafana fora do desenvolvimento. Sem rede; só lê as duas variáveis.
+  config-check:
+    <<: *hardening
+    image: busybox:1.37.0
+    user: "65534:65534"
+    network_mode: none
+    read_only: true
+    restart: "no"
+    environment:
+      NODE_ENV: "${NODE_ENV:?Defina NODE_ENV no .env}"
+      GRAFANA_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?Defina GRAFANA_ADMIN_PASSWORD no .env}"
+    command:
+      - sh
+      - -c
+      - |
+        if [ "$$NODE_ENV" = production ]; then
+          case "$$GRAFANA_ADMIN_PASSWORD" in
+            dev-only-*|admin) bad=1 ;;
+          esac
+          if [ -n "$$bad" ] || [ "$${#GRAFANA_ADMIN_PASSWORD}" -lt 12 ]; then
+            echo "GRAFANA_ADMIN_PASSWORD recusada em producao: use 12 ou mais caracteres e nao use o valor de exemplo" >&2
+            exit 1
+          fi
+        fi
+
+  grafana:
+    <<: *hardening
+    image: grafana/grafana:13.0.14
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?Defina GRAFANA_ADMIN_PASSWORD no .env}"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_SECURITY_COOKIE_SAMESITE: strict
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:?Defina GRAFANA_PORT no .env}:3000"
+    volumes:
+      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/observability/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    networks:
+      - observability
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      config-check:
+        condition: service_completed_successfully
+      prometheus:
+        condition: service_healthy
+      loki-ready:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
+networks:
+  database:
+    internal: true
+  observability:
+  # Só o docker-api e o Alloy; sem rota para fora.
+  docker-api:
+    internal: true
+
+volumes:
+  postgres-data:
+  prometheus-data:
+  loki-data:
+  grafana-data:

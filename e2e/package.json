@@ -1,0 +1,17 @@
+{
+  "name": "@gira/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node run-e2e.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.0",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@testcontainers/postgresql": "^12.2.2",
+    "better-auth": "^1.7.15",
+    "testcontainers": "^12.2.2"
+  }
+}
