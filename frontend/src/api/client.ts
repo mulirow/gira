@@ -3,6 +3,9 @@ import type { components, paths } from "./schema";
 
 type ErrorResponse = components["schemas"]["ErrorResponse"];
 
+// JSON body of a response entry in the generated schema (e.g. `Json<paths[...]["get"]["responses"][200]>`).
+export type Json<T> = T extends { content: { "application/json": infer B } } ? B : never;
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;

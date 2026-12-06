@@ -1,4 +1,8 @@
+import { MenuIcon } from "lucide-react";
+import { useState } from "react";
 import { Link, NavLink, Outlet } from "react-router";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -11,9 +15,30 @@ import {
 import { SignOutButton } from "@/features/auth/sign-out-button";
 import { useMe } from "@/features/auth/use-me";
 
+const LINK_CLASS =
+  "rounded-sm px-2 py-2 text-sm font-medium text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none aria-[current=page]:text-foreground";
+
+type NavItem = { to: string; label: string };
+
+function NavLinks({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => void }) {
+  return items.map((item) => (
+    <NavLink key={item.to} to={item.to} className={LINK_CLASS} onClick={onNavigate}>
+      {item.label}
+    </NavLink>
+  ));
+}
+
 export function AppLayout() {
   const { data: me } = useMe();
+  const [menuOpen, setMenuOpen] = useState(false);
   if (!me) return null;
+
+  const items: NavItem[] = [
+    { to: "/dashboard", label: "Painel" },
+    { to: "/resources", label: "Salas" },
+    ...(me.managedCoordinationIds.length > 0 ? [{ to: "/resources/manage", label: "Gerenciar salas" }] : []),
+    ...(me.isAdmin ? [{ to: "/admin/coordinations", label: "Coordenações" }] : []),
+  ];
 
   return (
     <div className="min-h-screen">
@@ -23,14 +48,26 @@ export function AppLayout() {
             gira<span aria-hidden="true">.</span>
             <span className="sr-only">Gira, ir para o painel</span>
           </Link>
-          <nav aria-label="Principal" className="flex-1">
-            <NavLink
-              to="/dashboard"
-              className="rounded-sm px-2 py-1 text-sm font-medium text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none aria-[current=page]:text-foreground"
-            >
-              Painel
-            </NavLink>
+          <nav aria-label="Principal" className="hidden flex-1 items-center gap-1 md:flex">
+            <NavLinks items={items} />
           </nav>
+          <div className="flex-1 md:hidden">
+            <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+              <SheetTrigger asChild>
+                <Button variant="ghost" size="sm">
+                  <MenuIcon aria-hidden="true" />
+                  Menu
+                </Button>
+              </SheetTrigger>
+              <SheetContent>
+                <SheetTitle>Menu</SheetTitle>
+                <SheetDescription className="sr-only">Navegação principal</SheetDescription>
+                <nav aria-label="Principal (celular)" className="flex flex-col gap-1">
+                  <NavLinks items={items} onNavigate={() => setMenuOpen(false)} />
+                </nav>
+              </SheetContent>
+            </Sheet>
+          </div>
           <DropdownMenu>
             <DropdownMenuTrigger
               aria-label="Menu do usuário"

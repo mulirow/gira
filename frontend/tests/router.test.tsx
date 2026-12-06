@@ -59,3 +59,25 @@ test("401 em outra chamada leva ao login preservando o destino e sem tokens em s
   expect(router.state.location.search).toBe("?next=%2Fdashboard%3Fx%3D1");
   expect(queryClient.getQueryData(["other"])).toBeUndefined();
 });
+
+test("403 em uma query invalida a sessão e refaz GET /api/me", async () => {
+  let meCalls = 0;
+  server.use(
+    http.get("/api/me", () => {
+      meCalls += 1;
+      return HttpResponse.json({ id: "u1", name: "Maria Souza", email: "m@example.test", image: null, isAdmin: false, managedCoordinationIds: [] });
+    }),
+    http.get("/api/resources/managed", () => HttpResponse.json({ code: "FORBIDDEN", message: "x" }, { status: 403 })),
+  );
+  const { queryClient } = renderRoutes(routes, "/dashboard");
+  await screen.findByRole("heading", { name: "Olá, Maria" });
+  const before = meCalls;
+  let managedCalls = 0;
+  server.use(http.get("/api/resources/managed", () => { managedCalls += 1; return HttpResponse.json({ code: "FORBIDDEN", message: "x" }, { status: 403 }); }));
+
+  const { client } = await import("@/api/client");
+  await queryClient.fetchQuery({ queryKey: ["resources", "managed"], queryFn: () => client.GET("/api/resources/managed") }).catch(() => undefined);
+
+  await vi.waitFor(() => expect(meCalls).toBeGreaterThan(before));
+  expect(managedCalls).toBe(1);
+});

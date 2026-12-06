@@ -26,6 +26,11 @@ describe("guardas estáticas de segurança do frontend", () => {
     expect(files.filter((file) => pattern.test(read(file)))).toEqual([]);
   });
 
+  test("fetch só em api/client.ts e caminhos da API nunca montados por concatenação", () => {
+    expect(files.filter((file) => file !== join("src", "api", "client.ts") && /\bfetch\(/.test(read(file)))).toEqual([]);
+    expect(files.filter((file) => /["'`]\/api\/[^"'`]*(\$\{|["'`]\s*\+)/.test(read(file)))).toEqual([]);
+  });
+
   test("index.html sem script/estilo inline nem CDN", () => {
     const html = read("index.html");
     expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/);
